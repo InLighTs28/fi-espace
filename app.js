@@ -1457,6 +1457,23 @@
   $('#planMonth').onclick = () => monthPlanForm();
   $('#icsAll').onclick = () => downloadIcs(upcoming(), 'fi-agenda.ics');
 
+  // Sauvegarde complète (l'offre gratuite de Supabase n'inclut pas de sauvegarde automatique).
+  $('#backupBtn').onclick = () => {
+    if (!isAdmin()) return;
+    const strip = list => list.map(({ photo_path, ...rest }) => rest);
+    const data = {
+      application: 'FI espace', version: 1, exportedAt: new Date().toISOString(), organisation: state.orgName,
+      roles: state.roles, comptes: state.people, membres: strip(state.members), evenements: state.events,
+      participants: state.participants, presences: state.attendance, suivis: state.followups, taches: state.tasks,
+    };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    a.download = `fi-sauvegarde-${isoDate(new Date())}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('Sauvegarde téléchargée : gardez ce fichier en lieu sûr (il contient les données de la FI).');
+  };
+
   async function subscribeForm(renew = false) {
     if (!LIVE) { toast('L’abonnement automatique sera disponible dès que l’application sera connectée. En attendant : « 📅 Tout ajouter à mon agenda ».'); return; }
     let url;

@@ -25,9 +25,9 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const MAIL_FROM = Deno.env.get("MAIL_FROM") ?? "";
 const CRON_SECRET = Deno.env.get("CRON_SECRET") ?? "";
-const SITE_URL = Deno.env.get("SITE_URL") ?? "";
+const SITE_URL = Deno.env.get("SITE_URL") || "https://inlights28.github.io/fi-espace/";
 const TZ = Deno.env.get("APP_TIMEZONE") ?? "Europe/Paris";
-const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? SITE_URL)
+const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") || "https://inlights28.github.io,https://localhost,capacitor://localhost,http://localhost:5317")
   .split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -72,7 +72,7 @@ function layout(title: string, bodyHtml: string, orgName: string) {
 <div style="font-size:11px;letter-spacing:1px;color:#f7d98a;text-transform:uppercase">✝ ${esc(orgName)}</div>
 <div style="font-size:21px;font-weight:700;margin-top:6px">${esc(title)}</div></div>
 <div style="background:#fffdf8;border-radius:0 0 16px 16px;padding:22px 26px;font-size:14px;line-height:1.6">${bodyHtml}${link}
-<p style="margin:26px 0 0;padding-top:14px;border-top:1px solid #eee5d3;color:#8a918b;font-size:11px">« Que tout se fasse avec amour. » — 1 Co 16, 14<br>Vous recevez ce message car vous êtes responsable dans cette FI. Réglez vos rappels dans FI espace → Mon compte.</p>
+<p style="margin:26px 0 0;padding-top:14px;border-top:1px solid #eee5d3;color:#8a918b;font-size:11px">« Que tout se fasse avec amour. » — 1 Co 16, 14<br>Vous recevez ce message car vous faites partie de cette FI. Réglez vos rappels dans FI espace → Mon compte.</p>
 </div></div></body></html>`;
 }
 
@@ -165,8 +165,8 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
     .eq("due_at", tomorrow).neq("status", "done").not("assigned_to", "is", null);
   for (const t of tasks ?? []) {
     if (!people.some((p) => p.user_id === t.assigned_to) || !prefs(t.assigned_to).task_reminders) continue;
-    const body = `<p style="margin:0">Votre tâche arrive à échéance <b>${esc(fmtDay(t.due_at))}</b> :</p><p style="margin:10px 0 0;font-size:16px"><b>${esc(t.title)}</b></p>${t.description ? `<p style="margin:6px 0 0;color:#5d6862">${esc(t.description)}</p>` : ""}`;
-    if (await sendOnce(org.id, "task", `${t.id}:${t.due_at}`, t.assigned_to, `Échéance demain : ${t.title}`, layout("Tâche à terminer", body, org.name))) stats.tasks++;
+    const body = `<p style="margin:0">Votre mission arrive à échéance <b>${esc(fmtDay(t.due_at))}</b> :</p><p style="margin:10px 0 0;font-size:16px"><b>${esc(t.title)}</b></p>${t.description ? `<p style="margin:6px 0 0;color:#5d6862">${esc(t.description)}</p>` : ""}`;
+    if (await sendOnce(org.id, "task", `${t.id}:${t.due_at}`, t.assigned_to, `Échéance demain : ${t.title}`, layout("Mission à terminer", body, org.name))) stats.tasks++;
   }
 
   // Suivis prévus demain.
@@ -197,7 +197,7 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
       const leader = hasP(p, "view_stats");
       const body = `<p style="margin:0">Bonsoir ${esc(p.display_name ?? "")}, voici les repères avant le bilan de 20 h.</p>
 <p style="margin:16px 0 4px"><b>Cette semaine</b></p><ul style="margin:0;padding-left:20px">${eventsList}</ul>
-<p style="margin:16px 0 4px"><b>Vos tâches ouvertes (${mine.length})</b></p><ul style="margin:0;padding-left:20px">${mine.map((t) => `<li>${esc(t.title)}${t.due_at ? ` — ${esc(fmtDay(t.due_at))}` : ""}</li>`).join("") || "<li>Rien en attente 🙏</li>"}</ul>
+<p style="margin:16px 0 4px"><b>Vos missions ouvertes (${mine.length})</b></p><ul style="margin:0;padding-left:20px">${mine.map((t) => `<li>${esc(t.title)}${t.due_at ? ` — ${esc(fmtDay(t.due_at))}` : ""}</li>`).join("") || "<li>Rien en attente 🙏</li>"}</ul>
 ${leader ? `<p style="margin:16px 0 0">Pour toute la FI : <b>${(openTasks ?? []).length}</b> tâches ouvertes dont <b>${late}</b> en retard, <b>${(openFollows ?? []).length}</b> suivis à mener d'ici 7 jours.</p>` : ""}`;
       if (await sendOnce(org.id, "digest", isoWeek(today), p.user_id, "Récapitulatif avant le bilan du dimanche", layout("Bilan de la semaine", body, org.name))) stats.digests++;
     }
@@ -257,7 +257,7 @@ Deno.serve(async (req) => {
       const to = who.user.email;
       if (!to) return reply(400, { error: "Aucune adresse e-mail sur ce compte" });
       await sendMail(to, "Test des rappels FI espace", layout("Les rappels fonctionnent ✓",
-        "<p style=\"margin:0\">Ce message confirme que vous recevrez les rappels de rencontres, de tâches et le récapitulatif du dimanche.</p>", org.name));
+        "<p style=\"margin:0\">Ce message confirme que vous recevrez les rappels de rencontres, de missions et le récapitulatif du dimanche.</p>", org.name));
       return reply(200, { ok: true, sent: 1 });
     }
     if (body.kind === "event") {

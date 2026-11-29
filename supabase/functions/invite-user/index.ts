@@ -16,8 +16,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const SITE_URL = Deno.env.get("SITE_URL") ?? "";
-const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? SITE_URL)
+const SITE_URL = Deno.env.get("SITE_URL") || "https://inlights28.github.io/fi-espace/";
+const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") || "https://inlights28.github.io,https://localhost,capacitor://localhost,http://localhost:5317")
   .split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

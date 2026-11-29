@@ -33,13 +33,14 @@
     view_all_events: ['Voir tous les événements', 'Y compris ceux réservés à l’équipe.'],
     view_stats: ['Voir les statistiques', 'Graphiques et export des présences.'],
     send_reminders: ['Envoyer des rappels', 'Bouton « ✉ Rappel » du planning.'],
+    manage_documents: ['Gérer les documents', 'Importer, modifier et supprimer comptes rendus et fichiers.'],
   };
-  const LEADER_PERMS = ['manage_members', 'manage_attendance', 'manage_followups', 'manage_events', 'manage_tasks', 'view_all_events', 'view_stats', 'send_reminders'];
+  const LEADER_PERMS = ['manage_members', 'manage_attendance', 'manage_followups', 'manage_events', 'manage_tasks', 'view_all_events', 'view_stats', 'send_reminders', 'manage_documents'];
   const MEMBER_STATUS = { active: 'Actif', occasional: 'Occasionnel', to_contact: 'À recontacter', former: 'Ancien membre' };
   const FOLLOW_STATUS = { open: 'À planifier', planned: 'Planifié', done: 'Terminé' };
   const TASK_STATUS = { todo: 'À faire', in_progress: 'En cours', done: 'Terminé' };
   const AUDIENCES = { all: 'Tout le monde (membres compris)', team: 'Équipe uniquement', selected: 'Membres choisis' };
-  const VIEW_LABELS = { dashboard: 'Vue d’ensemble', members: 'Membres', attendance: 'Présences', followups: 'Suivis & contacts', calendar: 'Planning FI', tasks: 'Tâches', stats: 'Statistiques', account: 'Mon compte', admin: 'Administration' };
+  const VIEW_LABELS = { dashboard: 'Vue d’ensemble', members: 'Membres', attendance: 'Présences', followups: 'Suivis & contacts', calendar: 'Planning FI', tasks: 'Tâches', documents: 'Documents', stats: 'Statistiques', account: 'Mon compte', admin: 'Administration' };
   const DEFAULT_PREFS = { event_reminders: true, task_reminders: true, weekly_digest: true };
   const WEEKDAYS = [[1, 'Lundi'], [2, 'Mardi'], [3, 'Mercredi'], [4, 'Jeudi'], [5, 'Vendredi'], [6, 'Samedi'], [0, 'Dimanche']];
   // Palette des graphiques (validée daltonisme) : terminé, en cours, à faire.
@@ -136,7 +137,7 @@
   let sb = null;
   const emptyData = () => ({
     perms: new Set(), myRoleIds: [], myMemberId: null, roles: [], people: [], members: [], events: [], participants: {},
-    attendance: [], followups: [], tasks: [], photoUrls: {}, prefs: { ...DEFAULT_PREFS },
+    attendance: [], followups: [], tasks: [], documents: [], photoUrls: {}, prefs: { ...DEFAULT_PREFS },
   });
   const state = {
     userId: null, email: '', displayName: '', orgId: null, orgName: '', memberships: [],
@@ -227,7 +228,17 @@
       ['Mettre à jour la liste de présence', 'demo-marie', day(-2), 'done'],
       ['Vérifier le matériel de réunion', 'demo-hugo', day(-2), 'done'],
     ].map(([title, assigned_to, due_at, status], i) => ({ id: `dt${i}`, title, description: null, assigned_to, due_at, status }));
-    return { orgName: 'FI de démonstration', defaultUser: 'demo-marie', roles, people, members, events, participants: { de2: ['dm0', 'dm4'] }, attendance, followups, tasks, photos: {}, prefs: {} };
+    const demoText = t => `data:text/plain;charset=utf-8,${encodeURIComponent(t)}`;
+    const documents = [
+      ['Compte rendu — rencontre de la semaine dernière (fictif)', 'compte_rendu', day(-7), 'team', 'Points abordés, présences et prochaines actions.', 'compte-rendu-fictif.txt',
+        'COMPTE RENDU FICTIF — données de démonstration\n\nPrésents : 6\nPoints abordés : accueil, temps de partage, organisation de la sortie.\nProchaines actions : confirmer la salle, préparer le déroulé.'],
+      ['Planning du mois (fictif)', 'planning', day(-3), 'all', 'Les rencontres et activités prévues ce mois-ci.', 'planning-fictif.txt',
+        'PLANNING FICTIF — données de démonstration\n\nMardi : rencontre FI\nSamedi : sortie collective'],
+      ['Guide d’accueil des nouveaux (fictif)', 'guide', day(-20), 'all', 'Comment accueillir une personne qui vient pour la première fois.', 'guide-accueil-fictif.txt',
+        'GUIDE FICTIF — données de démonstration\n\n1. Saluer et se présenter\n2. Présenter la FI\n3. Proposer de rester en contact'],
+    ].map(([title, category, doc_date, audience, description, file_name, text], i) => ({ id: `dd${i}`, title, category, doc_date, audience, description, file_name,
+      mime_type: 'text/plain', size_bytes: new Blob([text]).size, data_url: demoText(text), created_at: new Date().toISOString() }));
+    return { orgName: 'FI de démonstration', defaultUser: 'demo-marie', roles, people, members, events, participants: { de2: ['dm0', 'dm4'] }, attendance, followups, tasks, documents, photos: {}, prefs: {} };
   }
 
   // Transforme le fichier privé (format simple, par noms) en données de l'application.
@@ -246,7 +257,7 @@
     const at = (d, t) => new Date(`${d}T${t || '19:00'}`).toISOString();
     return {
       version: data.version || 1, orgName: data.orgName || 'FI', defaultUser: uid(data.me) || people[0]?.user_id,
-      roles, people, members, participants: {}, attendance: [], photos: {}, prefs: {},
+      roles, people, members, participants: {}, attendance: [], documents: [], photos: {}, prefs: {},
       events: (data.events || []).map((e, i) => ({ id: `le${i}`, title: e.title, starts_at: at(e.date, e.time), ends_at: null, location: e.location || null, notes: e.notes || null, audience: e.audience || 'all' })),
       followups: (data.followups || []).map((f, i) => ({ id: `lf${i}`, contact_label: f.contact, next_action: f.action, owner_user_id: uid(f.owner), due_at: f.due || null, status: f.status || 'open' })),
       tasks: (data.tasks || []).map((t, i) => ({ id: `lt${i}`, title: t.title, description: t.description || null, assigned_to: uid(t.owner), due_at: t.due || null, status: t.status || 'todo' })),
@@ -309,9 +320,12 @@
       ? clone(demo.people).filter(p => p.active || isAdmin()).map(p => (isAdmin() ? p : { ...p, email: null })) : [];
     state.photoUrls = seesMembers() ? { ...demo.photos } : {};
     state.prefs = { ...DEFAULT_PREFS, ...(demo.prefs[state.userId] || {}) };
+    demo.documents ||= [];
+    const teamDocs = can('manage_documents') || can('view_all_events');
+    state.documents = clone(demo.documents.filter(d => teamDocs || d.audience === 'all'));
   }
 
-  const DEMO_TABLES = { fi_members: ['members', 'manage_members'], fi_events: ['events', 'manage_events'], follow_ups: ['followups', 'manage_followups'], tasks: ['tasks', 'manage_tasks'] };
+  const DEMO_TABLES = { fi_members: ['members', 'manage_members'], fi_events: ['events', 'manage_events'], follow_ups: ['followups', 'manage_followups'], tasks: ['tasks', 'manage_tasks'], fi_documents: ['documents', 'manage_documents'] };
   function denied() { return new Error('Action refusée : votre rôle ne permet pas cette modification.'); }
   function demoHasAdmin() {
     return demo.people.some(p => p.active && demo.roles.some(r => p.role_ids.includes(r.id) && r.permissions.includes('administrator')));
@@ -356,6 +370,7 @@
       parts: sb.from('event_participants').select('event_id,member_id').eq('organization_id', org),
       tasks: sb.from('tasks').select('id,title,description,assigned_to,due_at,status').eq('organization_id', org).order('due_at', { ascending: true, nullsFirst: false }),
       me: sb.from('fi_members').select('id').eq('organization_id', org).eq('user_id', state.userId).maybeSingle(),
+      documents: sb.from('fi_documents').select('id,title,category,description,doc_date,audience,file_path,file_name,mime_type,size_bytes,created_at').eq('organization_id', org).order('doc_date', { ascending: false, nullsFirst: false }),
       prefs: sb.from('notification_prefs').select('event_reminders,task_reminders,weekly_digest').eq('organization_id', org).eq('user_id', state.userId).maybeSingle(),
     };
     if (seesMembers()) reqs.members = sb.from('fi_members').select('id,display_name,status,availability,tutor_user_id,photo_path,user_id').eq('organization_id', org).order('display_name');
@@ -375,6 +390,7 @@
     next.prefs = { ...DEFAULT_PREFS, ...(got.prefs || {}) };
     next.members = got.members || [];
     next.followups = got.followups || [];
+    next.documents = got.documents || [];
     next.people = (got.people || []).map(p => ({ ...p, role_ids: p.role_ids || [] }));
 
     if ((can('manage_attendance') || can('view_stats')) && next.events.length) {
@@ -456,6 +472,10 @@
         return;
       }
       if (table === 'fi_members') await sb.storage.from('member-photos').remove([`${state.orgId}/${id}.jpg`]);
+      if (table === 'fi_documents') {
+        const doc = state.documents.find(x => x.id === id);
+        if (doc?.file_path) await sb.storage.from('fi-documents').remove([doc.file_path]);
+      }
       check(await sb.from(table).delete().eq('id', id).eq('organization_id', state.orgId).select('id'), 'Suppression refusée.');
     },
 
@@ -479,6 +499,40 @@
       }
       const rows = entries.map(e => ({ ...e, event_id: eventId, organization_id: state.orgId }));
       check(await sb.from('attendance').upsert(rows, { onConflict: 'event_id,member_id' }));
+    },
+
+    // Documents : la fiche d'abord (droits vérifiés par la base), puis le fichier dans le stockage privé.
+    async saveDocument(row, file, prev = {}) {
+      const meta = file ? { file_name: file.name.slice(0, 160), mime_type: mimeOf(file), size_bytes: file.size } : {};
+      if (!LIVE) {
+        if (!can('manage_documents')) throw denied();
+        const extra = file ? { ...meta, data_url: await blobToDataUrl(file) } : {};
+        return demoSave('fi_documents', { ...row, ...extra, ...(row.id ? {} : { created_at: new Date().toISOString() }) });
+      }
+      const id = await api.save('fi_documents', row);
+      if (!file) return id;
+      const path = `${state.orgId}/${id}/${safeFileName(file.name)}`;
+      const { error } = await sb.storage.from('fi-documents').upload(path, file, { upsert: true, contentType: meta.mime_type });
+      if (error) {
+        if (!row.id) await sb.from('fi_documents').delete().eq('id', id).eq('organization_id', state.orgId);
+        throw /mime|type/i.test(error.message) ? new Error('Type de fichier non accepté.') : error;
+      }
+      await api.save('fi_documents', { id, file_path: path, ...meta });
+      if (prev.file_path && prev.file_path !== path) await sb.storage.from('fi-documents').remove([prev.file_path]);
+      return id;
+    },
+
+    async downloadDocument(d) {
+      let href = d.data_url;
+      if (LIVE) {
+        const { data, error } = await sb.storage.from('fi-documents').createSignedUrl(d.file_path, 120, { download: d.file_name || true });
+        if (error) throw error;
+        href = data.signedUrl;
+      }
+      if (!href) throw new Error('Fichier introuvable.');
+      const a = document.createElement('a');
+      a.href = href; a.download = d.file_name || 'document'; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
     },
 
     async setPhoto(memberId, blob) {
@@ -826,21 +880,153 @@
     $('#dashAlerts').innerHTML = seesMembers() && state.attendance.length ? alertsHtml() : '';
   }
 
+  // ───────────────────────── Tri, filtres et exports des listes ─────────────────────────
+  // Les choix de tri et de filtre sont mémorisés sur cet appareil (la recherche, elle, repart vide).
+  const UI_KEY = 'fi.listes.v1';
+  const UI_DEFAULTS = {
+    members: { q: '', status: 'followed', tutor: '', sort: 'name' },
+    attendance: { q: '' },
+    followups: { q: '', status: 'open', owner: '', sort: 'due' },
+    calendar: { q: '', period: 'upcoming', audience: '', sort: 'asc' },
+    tasks: { q: '', status: 'open', who: '', due: '', sort: 'due' },
+    documents: { q: '', category: '', sort: 'date-desc' },
+    admin: { q: '', role: '' },
+  };
+  const ui = (() => {
+    let saved = {};
+    try { saved = JSON.parse(safeGet(UI_KEY) || '{}'); } catch { saved = {}; }
+    const out = {};
+    Object.keys(UI_DEFAULTS).forEach(k => { out[k] = { ...UI_DEFAULTS[k], ...(saved[k] || {}), q: '' }; });
+    return out;
+  })();
+  const saveUi = () => safeSet(UI_KEY, JSON.stringify(ui));
+  const lastLists = {};
+  const matches = (q, ...fields) => !q || fields.some(f => norm(f).includes(norm(q)));
+  const byText = (a, b) => String(a || '').localeCompare(String(b || ''), 'fr', { sensitivity: 'base' });
+  const dueKey = d => d || '9999-12-31';
+  function countLabel(sel, shown, total, noun) {
+    const el = $(sel);
+    if (el) el.textContent = shown === total ? `${total} ${noun}${total > 1 ? 's' : ''}` : `${shown} sur ${total} ${noun}${total > 1 ? 's' : ''}`;
+  }
+
+  function downloadCsv(name, header, rows) {
+    const safe = v => { const s = String(v ?? ''); return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; }; // pas de formules Excel
+    const csv = [header, ...rows].map(r => r.map(c => `"${safe(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `${name}-${isoDate(new Date())}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  const DOC_CATEGORIES = { compte_rendu: 'Compte rendu', guide: 'Guide', planning: 'Planning', formation: 'Formation', autre: 'Autre' };
+  const DOC_AUDIENCES = { team: 'Équipe', all: 'Tout le monde' };
+  const DOC_ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.txt,.md,.csv,.png,.jpg,.jpeg,.webp';
+
+  const CSV_EXPORTS = {
+    members: () => ['fi-membres', ['Nom', 'Statut', 'Disponibilité', 'Tuteur', 'Présence récente'],
+      (lastLists.members || []).map(r => [r.m.display_name, MEMBER_STATUS[r.m.status], r.m.availability || '', r.m.tutor_user_id ? personName(r.m.tutor_user_id) : '', r.total ? `${r.present}/${r.total}` : ''])],
+    followups: () => ['fi-suivis', ['Contact', 'Prochaine action', 'Tuteur', 'Pour le', 'État'],
+      (lastLists.followups || []).map(f => [f.contact_label, f.next_action, f.owner_user_id ? personName(f.owner_user_id) : '', f.due_at || '', FOLLOW_STATUS[f.status]])],
+    calendar: () => ['fi-planning', ['Date', 'Heure', 'Intitulé', 'Lieu', 'Visible par', 'Note'],
+      (lastLists.calendar || []).map(e => [isoDate(eventDate(e)), fmtTime(eventDate(e)), e.title, e.location || '', AUDIENCES[e.audience] || '', e.notes || ''])],
+    tasks: () => ['fi-missions', ['Mission', 'Attribuée à', 'Échéance', 'Avancement', 'Précision'],
+      (lastLists.tasks || []).map(t => [t.title, t.assigned_to ? personName(t.assigned_to) : '', t.due_at || '', TASK_STATUS[t.status], t.description || ''])],
+    documents: () => ['fi-documents', ['Titre', 'Catégorie', 'Date', 'Visible par', 'Fichier', 'Résumé'],
+      (lastLists.documents || []).map(d => [d.title, DOC_CATEGORIES[d.category] || '', d.doc_date || '', DOC_AUDIENCES[d.audience] || '', d.file_name || '', d.description || ''])],
+  };
+
+  // Lecture d'un CSV (séparateur « ; » ou « , », guillemets gérés).
+  function parseCsv(text) {
+    const first = text.split('\n')[0];
+    const sep = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ',';
+    const rows = []; let row = []; let cell = ''; let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += c;
+      } else if (c === '"') quoted = true;
+      else if (c === sep) { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else if (c !== '\r') cell += c;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(c => c.trim()));
+  }
+
+  // Import de membres : colonnes reconnues « Nom », « Statut », « Disponibilité » ; les noms déjà présents sont ignorés.
+  async function importMembersCsv(file) {
+    const rows = parseCsv((await file.text()).replace(/^﻿/, ''));
+    if (!rows.length) throw new Error('Le fichier est vide.');
+    const head = rows[0].map(norm);
+    const col = names => head.findIndex(h => names.some(n => h.includes(n)));
+    let iName = col(['nom', 'name', 'prenom']);
+    const iStatus = col(['statut', 'status']);
+    const iAvail = col(['dispo']);
+    const body = iName >= 0 ? rows.slice(1) : rows;
+    if (iName < 0) iName = 0;
+    const statusFrom = s => {
+      const n = norm(s);
+      if (n.startsWith('occas')) return 'occasional';
+      if (n.includes('contact')) return 'to_contact';
+      if (n.startsWith('ancien') || n.includes('former') || n.includes('plus membre')) return 'former';
+      return 'active';
+    };
+    const existing = new Set(state.members.map(m => norm(m.display_name)));
+    let added = 0; let skipped = 0;
+    for (const r of body) {
+      const name = String(r[iName] || '').trim().slice(0, 80);
+      if (!name || existing.has(norm(name))) { skipped++; continue; }
+      await api.save('fi_members', { display_name: name, status: iStatus >= 0 ? statusFrom(r[iStatus]) : 'active', availability: nn(String(iAvail >= 0 ? r[iAvail] || '' : '').trim().slice(0, 80)) });
+      existing.add(norm(name)); added++;
+    }
+    return { added, skipped };
+  }
+
+  // Listes déroulantes des filtres alimentées par les comptes et rôles de la FI.
+  function renderFilterOptions() {
+    const people = state.people.filter(p => p.active).sort((a, b) => byText(a.display_name, b.display_name));
+    const opts = (base, current) => [...base, ...people.map(p => [p.user_id, p.display_name])]
+      .map(([v, l]) => `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    const sel = (selector, base, current) => { const el = $(selector); if (el) el.innerHTML = opts(base, current); };
+    sel('[data-ui="members.tutor"]', [['', 'Tous les tuteurs'], ['none', 'Sans tuteur']], ui.members.tutor);
+    sel('[data-ui="followups.owner"]', [['', 'Tous les tuteurs'], ['me', 'Mes suivis'], ['none', 'Sans tuteur']], ui.followups.owner);
+    sel('[data-ui="tasks.who"]', [['', 'Tout le monde'], ['me', 'Mes missions'], ['none', 'Non attribuées']], ui.tasks.who);
+    const roleSel = $('[data-ui="admin.role"]');
+    if (roleSel) roleSel.innerHTML = [['', 'Tous les rôles'], ...sortedRoles().map(r => [r.id, r.name])]
+      .map(([v, l]) => `<option value="${esc(v)}" ${v === ui.admin.role ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    $$('[data-ui]').forEach(el => { const [v, k] = el.dataset.ui.split('.'); if (el.value !== ui[v][k] && el.tagName !== 'INPUT') el.value = ui[v][k]; });
+  }
+
   function renderMembers() {
-    const q = norm($('#memberSearch').value);
+    const f = ui.members;
     const last5 = pastRecorded().slice(0, 5);
-    const rows = state.members.filter(m => norm(m.display_name).includes(q)).map(m => {
+    const rows = state.members.map(m => {
       const recs = last5.map(e => state.attendance.find(a => a.event_id === e.id && a.member_id === m.id)).filter(Boolean);
-      const present = recs.filter(a => a.state === 'present').length;
+      return { m, present: recs.filter(a => a.state === 'present').length, total: recs.length };
+    }).filter(({ m }) => matches(f.q, m.display_name, m.availability)
+      && (f.status === 'all' || (f.status === 'followed' ? m.status !== 'former' : m.status === f.status))
+      && (!f.tutor || (f.tutor === 'none' ? !m.tutor_user_id : m.tutor_user_id === f.tutor)));
+    const rate = r => (r.total ? r.present / r.total : -1);
+    const statusOrder = Object.keys(MEMBER_STATUS);
+    const sorters = {
+      name: (a, b) => byText(a.m.display_name, b.m.display_name),
+      'name-desc': (a, b) => byText(b.m.display_name, a.m.display_name),
+      'presence-desc': (a, b) => rate(b) - rate(a) || byText(a.m.display_name, b.m.display_name),
+      'presence-asc': (a, b) => rate(a) - rate(b) || byText(a.m.display_name, b.m.display_name),
+      status: (a, b) => statusOrder.indexOf(a.m.status) - statusOrder.indexOf(b.m.status) || byText(a.m.display_name, b.m.display_name),
+    };
+    rows.sort(sorters[f.sort] || sorters.name);
+    lastLists.members = rows;
+    countLabel('#membersCount', rows.length, state.members.length, 'membre');
+    $('#memberRows').innerHTML = rows.map(({ m, present, total }) => {
       const tagClass = m.status === 'active' ? 'green' : m.status === 'to_contact' ? 'orange' : '';
       const account = m.user_id ? '<span class="tag aud-invite" title="Peut se connecter à l’espace membre">compte</span>' : '';
       return `<tr><td><div class="person">${avatar(m.display_name, m.id)}<div>${esc(m.display_name)} ${account}${LIVE || LOCAL ? '' : '<small>Données de démonstration</small>'}</div></div></td>`
         + `<td>${esc(m.availability || '—')}</td><td><span class="tag ${tagClass}">${esc(MEMBER_STATUS[m.status] || m.status)}</span></td>`
-        + `<td>${recs.length ? `${present} / ${recs.length}` : '—'}</td><td>${esc(m.tutor_user_id ? personName(m.tutor_user_id) : '—')}</td>`
+        + `<td>${total ? `${present} / ${total}` : '—'}</td><td>${esc(m.tutor_user_id ? personName(m.tutor_user_id) : '—')}</td>`
         + `<td><button class="row-btn" data-perm="manage_members" data-edit-member="${esc(m.id)}">Modifier</button></td></tr>`;
-    });
-    $('#memberRows').innerHTML = rows.join('')
-      || `<tr><td colspan="6" class="empty">${state.members.length ? 'Aucun résultat.' : 'Aucun membre pour le moment.'}</td></tr>`;
+    }).join('') || `<tr><td colspan="6" class="empty">${state.members.length ? 'Aucun membre ne correspond aux filtres.' : 'Aucun membre pour le moment.'}</td></tr>`;
   }
 
   function attendanceEvents() { return state.events.filter(e => e.audience !== 'team').sort((a, b) => eventDate(b) - eventDate(a)); }
@@ -853,11 +1039,12 @@
     }
     $('#attEvent').innerHTML = evs.map(e => `<option value="${esc(e.id)}" ${e.id === state.attEventId ? 'selected' : ''}>${esc(e.title.replace(/\s—.*$/, ''))} du ${esc(fmtLongDay(eventDate(e)))}</option>`).join('')
       || '<option value="">Aucune rencontre</option>';
-    const followed = state.members.filter(m => m.status !== 'former');
+    const followed = state.members.filter(m => m.status !== 'former' && matches(ui.attendance.q, m.display_name))
+      .sort((a, b) => byText(a.display_name, b.display_name));
     $('#attendanceRows').innerHTML = state.attEventId && followed.length ? followed.map(m => {
       const rec = state.attendance.find(a => a.event_id === state.attEventId && a.member_id === m.id);
       return `<div class="attendance-person">${avatar(m.display_name, m.id)}<b style="font-size:12px">${esc(m.display_name)}</b><span class="spacer"></span><span class="availability">${esc(m.availability || '')}</span><input class="check presence-check" type="checkbox" data-member="${esc(m.id)}" ${rec?.state === 'present' ? 'checked' : ''} ${can('manage_attendance') ? '' : 'disabled'} aria-label="${esc(m.display_name)} présent"></div>`;
-    }).join('') : `<div class="empty">${state.attEventId ? 'Ajoutez d’abord des membres.' : 'Ajoutez d’abord une rencontre au planning.'}</div>`;
+    }).join('') : `<div class="empty">${!state.attEventId ? 'Ajoutez d’abord une rencontre au planning.' : ui.attendance.q ? 'Aucun membre ne correspond.' : 'Ajoutez d’abord des membres.'}</div>`;
     const r4 = avgRate(pastRecorded().slice(0, 4));
     $('#attRate').innerHTML = r4 === null ? '–' : `${Math.round(r4 * 100)}<span style="font-size:15px">%</span>`;
     updatePresentCount();
@@ -872,34 +1059,68 @@
   }
 
   function renderFollowups() {
+    const f = ui.followups;
     const order = { open: 0, planned: 1, done: 2 };
-    const list = [...state.followups].sort((a, b) => order[a.status] - order[b.status] || String(a.due_at || '9').localeCompare(String(b.due_at || '9')));
-    $('#followTag').textContent = `${list.filter(f => f.status !== 'done').length} à mener`;
-    $('#followRows').innerHTML = list.map(f => {
-      const tag = f.status === 'done' ? 'green' : 'orange';
-      return `<div class="follow-card ${f.status === 'done' ? 'done' : ''}"><div><h4>${esc(f.contact_label)} <span class="tag ${tag}">${esc(FOLLOW_STATUS[f.status])}</span></h4><p>${esc(f.next_action)}</p>`
-        + `<small>Tuteur : ${esc(personName(f.owner_user_id))} · Prochaine étape : ${esc(f.due_at ? fmtDayMonth(parseDay(f.due_at)) : 'à définir')}</small></div>`
-        + `<div class="follow-actions" data-perm="manage_followups">${f.status !== 'done' ? `<button class="row-btn" data-follow-done="${esc(f.id)}">✓ Fait</button>` : ''}<button class="row-btn" data-edit-follow="${esc(f.id)}">Modifier</button></div></div>`;
-    }).join('') || '<div class="empty">Aucun suivi en cours.</div>';
+    const list = state.followups.filter(x => matches(f.q, x.contact_label, x.next_action)
+      && (f.status === 'all' || (f.status === 'open' ? x.status !== 'done' : x.status === f.status))
+      && (!f.owner || (f.owner === 'none' ? !x.owner_user_id : f.owner === 'me' ? x.owner_user_id === state.userId : x.owner_user_id === f.owner)));
+    const sorters = {
+      due: (a, b) => order[a.status] - order[b.status] || dueKey(a.due_at).localeCompare(dueKey(b.due_at)),
+      contact: (a, b) => byText(a.contact_label, b.contact_label),
+      recent: (a, b) => dueKey(b.due_at).localeCompare(dueKey(a.due_at)),
+    };
+    list.sort(sorters[f.sort] || sorters.due);
+    lastLists.followups = list;
+    countLabel('#followupsCount', list.length, state.followups.length, 'suivi');
+    $('#followTag').textContent = `${state.followups.filter(x => x.status !== 'done').length} à mener`;
+    $('#followRows').innerHTML = list.map(x => {
+      const tag = x.status === 'done' ? 'green' : 'orange';
+      return `<div class="follow-card ${x.status === 'done' ? 'done' : ''}"><div><h4>${esc(x.contact_label)} <span class="tag ${tag}">${esc(FOLLOW_STATUS[x.status])}</span></h4><p>${esc(x.next_action)}</p>`
+        + `<small>Tuteur : ${esc(personName(x.owner_user_id))} · Prochaine étape : ${esc(x.due_at ? fmtDayMonth(parseDay(x.due_at)) : 'à définir')}</small></div>`
+        + `<div class="follow-actions" data-perm="manage_followups">${x.status !== 'done' ? `<button class="row-btn" data-follow-done="${esc(x.id)}">✓ Fait</button>` : ''}<button class="row-btn" data-edit-follow="${esc(x.id)}">Modifier</button></div></div>`;
+    }).join('') || `<div class="empty">${state.followups.length ? 'Aucun suivi ne correspond aux filtres.' : 'Aucun suivi en cours.'}</div>`;
   }
 
   function renderCalendar() {
+    const f = ui.calendar;
     $('#calendarTitle').textContent = isStaff() ? 'Planning FI' : 'Mes événements';
-    $('#calendarSub').textContent = isStaff() ? 'Rencontres et activités des prochaines semaines.' : 'Les rencontres ouvertes à tous et celles où vous êtes invité.';
-    $('#calendarRows').innerHTML = upcoming().map(e =>
-      `<div class="calendar-item">${datebox(e)}<div><h3>${esc(e.title)}</h3><p>${esc(whenLabel(e))}${e.location ? ` · ${esc(e.location)}` : ''}</p>${e.notes ? `<p style="margin-top:6px">${esc(e.notes)}</p>` : ''}`
+    $('#calendarSub').textContent = isStaff() ? 'Rencontres et activités, à venir et passées.' : 'Les rencontres ouvertes à tous et celles où vous êtes invité.';
+    const t0 = startOfToday();
+    const list = state.events.filter(e => (f.period === 'all' || (f.period === 'past' ? eventDate(e) < t0 : eventDate(e) >= t0))
+      && (!f.audience || e.audience === f.audience) && matches(f.q, e.title, e.location, e.notes));
+    list.sort((a, b) => (f.sort === 'desc' ? eventDate(b) - eventDate(a) : eventDate(a) - eventDate(b)));
+    lastLists.calendar = list;
+    countLabel('#calendarCount', list.length, state.events.length, 'date');
+    $('#calendarRows').innerHTML = list.map(e =>
+      `<div class="calendar-item ${eventDate(e) < t0 ? 'past' : ''}">${datebox(e)}<div><h3>${esc(e.title)}</h3><p>${esc(whenLabel(e))}${e.location ? ` · ${esc(e.location)}` : ''}</p>${e.notes ? `<p style="margin-top:6px">${esc(e.notes)}</p>` : ''}`
       + `<div class="cal-tags">${eventTag(e)}${audienceTag(e)}</div>`
-      + `<div class="cal-actions">${calButtons(e)}</div>`
-      + `<button class="row-btn" data-perm="manage_events" data-edit-event="${esc(e.id)}">Modifier</button><button class="row-btn" data-perm="send_reminders" data-remind-event="${esc(e.id)}" title="Envoyer un rappel par e-mail aux personnes concernées">✉ Rappel</button></div></div>`).join('')
-      || '<div class="panel empty">Aucune date à venir.</div>';
+      + `${eventDate(e) >= t0 ? `<div class="cal-actions">${calButtons(e)}</div>` : ''}`
+      + `<button class="row-btn" data-perm="manage_events" data-edit-event="${esc(e.id)}">Modifier</button>${eventDate(e) >= t0 ? `<button class="row-btn" data-perm="send_reminders" data-remind-event="${esc(e.id)}" title="Envoyer un rappel par e-mail aux personnes concernées">✉ Rappel</button>` : ''}</div></div>`).join('')
+      || `<div class="panel empty">${state.events.length ? 'Aucune date ne correspond aux filtres.' : 'Aucune date pour le moment.'}</div>`;
   }
 
   const canEditTask = t => can('manage_tasks') || t.assigned_to === state.userId;
 
   function renderTasks() {
+    const f = ui.tasks;
+    const today = isoDate(new Date());
+    const week = isoDate(new Date(Date.now() + 7 * 864e5));
+    const list = state.tasks.filter(t => matches(f.q, t.title, t.description)
+      && (f.status === 'all' || (f.status === 'open' ? t.status !== 'done' : t.status === f.status))
+      && (!f.who || (f.who === 'me' ? t.assigned_to === state.userId : f.who === 'none' ? !t.assigned_to : t.assigned_to === f.who))
+      && (!f.due || (f.due === 'late' ? t.due_at && t.due_at < today && t.status !== 'done'
+        : f.due === 'week' ? t.due_at && t.due_at <= week : !t.due_at)));
     const order = { in_progress: 0, todo: 1, done: 2 };
-    const list = [...state.tasks].sort((a, b) => order[a.status] - order[b.status] || String(a.due_at || '9').localeCompare(String(b.due_at || '9')));
-    $('#taskTag').textContent = can('manage_tasks') ? `${list.filter(t => t.status !== 'done').length} ouvertes` : `${list.filter(t => t.status !== 'done').length} à faire`;
+    const sorters = {
+      due: (a, b) => order[a.status] - order[b.status] || dueKey(a.due_at).localeCompare(dueKey(b.due_at)),
+      title: (a, b) => byText(a.title, b.title),
+      status: (a, b) => order[a.status] - order[b.status] || byText(a.title, b.title),
+      person: (a, b) => byText(personName(a.assigned_to), personName(b.assigned_to)) || dueKey(a.due_at).localeCompare(dueKey(b.due_at)),
+    };
+    list.sort(sorters[f.sort] || sorters.due);
+    lastLists.tasks = list;
+    countLabel('#tasksCount', list.length, state.tasks.length, 'mission');
+    $('#taskTag').textContent = `${state.tasks.filter(t => t.status !== 'done').length} à faire`;
     $('#tasksTitle').textContent = can('manage_tasks') ? 'Tâches & responsabilités' : 'Mes missions';
     $('#tasksSub').textContent = can('manage_tasks') ? 'Chacun voit clairement ce qu’il porte et pour quand.' : 'Ce qui vous est confié, avec les échéances.';
     $('#taskRows').innerHTML = list.map(t => {
@@ -911,7 +1132,75 @@
       return `<div class="task ${t.status === 'done' ? 'done' : ''}"><input type="checkbox" class="check" data-task-done="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''} ${editable ? '' : 'disabled'} aria-label="Marquer « ${esc(t.title)} » comme terminée">`
         + `<div class="task-copy"><b>${esc(t.title)} ${dueBadge(t)}</b><small>${esc(personName(t.assigned_to))} · ${esc(dueLabel(t.due_at))}</small>${t.description ? `<small>${esc(t.description)}</small>` : ''}</div>`
         + `<div class="task-actions">${control}<button class="row-btn" data-perm="manage_tasks" data-edit-task="${esc(t.id)}">Modifier</button></div></div>`;
-    }).join('') || `<div class="empty">${can('manage_tasks') ? 'Aucune tâche pour le moment.' : 'Aucune tâche attribuée pour le moment.'}</div>`;
+    }).join('') || `<div class="empty">${state.tasks.length ? 'Aucune mission ne correspond aux filtres.' : can('manage_tasks') ? 'Aucune tâche pour le moment.' : 'Aucune mission attribuée pour le moment.'}</div>`;
+  }
+
+  // ───────────────────────── Documents ─────────────────────────
+  const fileIcon = d => {
+    const n = (d.file_name || '').toLowerCase();
+    if (/\.pdf$/.test(n)) return '📕';
+    if (/\.(docx?|odt|md|txt)$/.test(n)) return '📘';
+    if (/\.(xlsx?|ods|csv)$/.test(n)) return '📗';
+    if (/\.pptx?$/.test(n)) return '📙';
+    if (/\.(png|jpe?g|webp)$/.test(n)) return '🖼';
+    return d.file_name ? '📄' : '📝';
+  };
+  const fmtSize = b => (b == null ? '' : b < 1024 ? `${b} o` : b < 1048576 ? `${Math.round(b / 1024)} Ko` : `${(b / 1048576).toFixed(1)} Mo`);
+  const MIME_BY_EXT = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', odt: 'application/vnd.oasis.opendocument.text',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv',
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+  const extOf = name => (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+  const mimeOf = file => MIME_BY_EXT[extOf(file.name)] || file.type || 'application/octet-stream';
+  const safeFileName = name => {
+    const ext = extOf(name);
+    const base = norm(String(name).replace(/\.[^.]+$/, '')).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'document';
+    return ext ? `${base}.${ext}` : base;
+  };
+
+  function renderDocuments() {
+    const f = ui.documents;
+    const list = state.documents.filter(d => matches(f.q, d.title, d.description, d.file_name) && (!f.category || d.category === f.category));
+    const dk = d => d.doc_date || String(d.created_at || '').slice(0, 10);
+    const sorters = {
+      'date-desc': (a, b) => dk(b).localeCompare(dk(a)),
+      'date-asc': (a, b) => dk(a).localeCompare(dk(b)),
+      title: (a, b) => byText(a.title, b.title),
+      category: (a, b) => byText(DOC_CATEGORIES[a.category], DOC_CATEGORIES[b.category]) || dk(b).localeCompare(dk(a)),
+    };
+    list.sort(sorters[f.sort] || sorters['date-desc']);
+    lastLists.documents = list;
+    countLabel('#documentsCount', list.length, state.documents.length, 'document');
+    $('#docRows').innerHTML = list.map(d => `<div class="doc-card"><div class="doc-icon" aria-hidden="true">${fileIcon(d)}</div><div class="doc-info"><b>${esc(d.title)}</b>`
+      + `<small>${esc(DOC_CATEGORIES[d.category] || 'Autre')}${d.doc_date ? ` · ${esc(fmtLongDay(parseDay(d.doc_date)))}` : ''}${d.file_name ? ` · ${esc(d.file_name)}${d.size_bytes != null ? ` (${fmtSize(d.size_bytes)})` : ''}` : ''}</small>`
+      + `${d.description ? `<p>${esc(d.description)}</p>` : ''}<div class="cal-tags"><span class="tag ${d.audience === 'all' ? 'aud-invite' : 'aud-team'}">${esc(DOC_AUDIENCES[d.audience] || '')}</span></div></div>`
+      + `<div class="doc-actions">${d.file_name ? `<button class="row-btn" data-doc-download="${esc(d.id)}">⇩ Télécharger</button>` : ''}<button class="row-btn" data-perm="manage_documents" data-edit-doc="${esc(d.id)}">Modifier</button></div></div>`).join('')
+      || `<div class="empty">${state.documents.length ? 'Aucun document ne correspond aux filtres.' : 'Aucun document pour le moment.'}</div>`;
+  }
+
+  function documentForm(d = {}) {
+    openForm({
+      title: d.id ? 'Modifier le document' : 'Importer un document',
+      submitLabel: d.id ? 'Enregistrer' : 'Importer',
+      fields: [
+        { name: 'file', label: d.file_name ? `Fichier (actuel : ${d.file_name})` : 'Fichier', type: 'file', accept: DOC_ACCEPT,
+          hint: `PDF, Word, Excel, PowerPoint, texte ou image — ${LIVE ? '10' : '2'} Mo maximum.${d.id ? ' Laisser vide pour garder le fichier actuel.' : ''}` },
+        { name: 'title', label: 'Titre', value: d.title, required: true, maxlength: 120, placeholder: 'Ex. Compte rendu — réunion du 29 novembre' },
+        { name: 'category', label: 'Catégorie', type: 'select', value: d.category || 'compte_rendu', options: Object.entries(DOC_CATEGORIES) },
+        { name: 'doc_date', label: 'Date du document', type: 'date', value: d.doc_date || isoDate(new Date()) },
+        { name: 'audience', label: 'Visible par', type: 'select', value: d.audience || 'team', options: [['team', 'L’équipe (responsables et adjoints)'], ['all', 'Tout le monde (membres compris)']] },
+        { name: 'description', label: 'Résumé', type: 'textarea', value: d.description, maxlength: 200 },
+      ],
+      onSubmit: async v => {
+        const file = v.file && v.file.size ? v.file : null;
+        if (!d.id && !file) throw new Error('Choisissez un fichier à importer.');
+        if (file && file.size > (LIVE ? 10 : 2) * 1048576) throw new Error(`Fichier trop lourd (${LIVE ? 10 : 2} Mo maximum).`);
+        await api.saveDocument({ id: d.id, title: v.title, category: v.category, doc_date: nn(v.doc_date), audience: v.audience, description: nn(v.description) }, file, d);
+        toast(d.id ? 'Document mis à jour.' : 'Document importé.');
+      },
+      onDelete: d.id ? () => api.remove('fi_documents', d.id) : null,
+    });
   }
 
   // ───────────────────────── Statistiques ─────────────────────────
@@ -1051,14 +1340,18 @@
         + `<button class="icon-btn" data-role-down="${esc(r.id)}" ${i === roles.length - 1 ? 'disabled' : ''} aria-label="Descendre ${esc(r.name)}">↓</button>`
         + `<button class="row-btn" data-edit-role="${esc(r.id)}">Modifier</button></div></div>`;
     }).join('');
-    $('#peopleRows').innerHTML = state.people.map(p => {
+    const fa = ui.admin;
+    const people = state.people.filter(p => matches(fa.q, p.display_name, p.email) && (!fa.role || p.role_ids.includes(fa.role)))
+      .sort((a, b) => Number(b.active) - Number(a.active) || byText(a.display_name, b.display_name));
+    countLabel('#peopleCount', people.length, state.people.length, 'compte');
+    $('#peopleRows').innerHTML = people.map(p => {
       const self = p.user_id === state.userId;
       const linked = p.member_id ? memberName(p.member_id) : null;
       const chips = rolesOf(p.role_ids).map(roleChip).join('') || '<span class="role-chip">Aucun rôle</span>';
       return `<div class="people-row ${p.active ? '' : 'inactive'}" style="--c:${safeColor(topRole(p.role_ids)?.color)}">${avatar(p.display_name, p.member_id)}<div class="people-info"><b>${esc(p.display_name)}${self ? ' · vous' : ''}</b>`
         + `<small>${esc(p.email || '')}${linked ? ` · fiche membre : ${esc(linked)}` : ''}${p.active ? '' : ' · accès retiré'}</small><div class="chips">${chips}</div></div>`
         + `<button class="row-btn" data-edit-account="${esc(p.user_id)}">Gérer</button></div>`;
-    }).join('') || '<div class="empty">Aucun compte.</div>';
+    }).join('') || `<div class="empty">${state.people.length ? 'Aucun compte ne correspond aux filtres.' : 'Aucun compte.'}</div>`;
   }
 
   function renderDatalists() {
@@ -1083,7 +1376,8 @@
   }
 
   function renderAll() {
-    renderDashboard(); renderMembers(); renderAttendance(); renderFollowups(); renderCalendar(); renderTasks(); renderAdmin();
+    renderFilterOptions();
+    renderDashboard(); renderMembers(); renderAttendance(); renderFollowups(); renderCalendar(); renderTasks(); renderDocuments(); renderAdmin();
     renderStats(); renderAccount(); renderDatalists();
     applyRoleUI();
     decorate();
@@ -1120,6 +1414,9 @@
     if (f.type === 'photo') {
       return wrap(`<div class="photo-field">${f.preview}<div><input type="file" name="${f.name}" accept="image/*" aria-label="${esc(f.label)}">`
         + `${f.value ? '<label class="switch" style="margin-top:8px"><input type="checkbox" class="check" name="remove_photo"> Retirer la photo</label>' : ''}</div></div>`);
+    }
+    if (f.type === 'file') {
+      return `<label class="field" for="${id}" data-field="${f.name}"><span>${esc(f.label)}</span><input type="file" id="${id}" name="${f.name}" accept="${esc(f.accept || '')}">${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
     }
     if (f.type === 'html') return `<div class="field">${f.html}</div>`;
     if (f.type === 'checkbox') {
@@ -1389,6 +1686,15 @@
     else if (ds.editTask) taskForm(state.tasks.find(x => x.id === ds.editTask));
     else if (ds.editAccount) accountForm(state.people.find(x => x.user_id === ds.editAccount));
     else if (ds.editRole) roleForm(state.roles.find(x => x.id === ds.editRole));
+    else if (ds.editDoc) documentForm(state.documents.find(x => x.id === ds.editDoc));
+    else if (ds.docDownload) {
+      const d = state.documents.find(x => x.id === ds.docDownload);
+      if (d) api.downloadDocument(d).catch(err => toast(friendlyError(err)));
+    } else if (ds.csv) {
+      const [name, header, rows] = CSV_EXPORTS[ds.csv]();
+      if (!rows.length) toast('Rien à exporter avec ces filtres.');
+      else { downloadCsv(name, header, rows); toast(`${rows.length} ligne${rows.length > 1 ? 's' : ''} exportée${rows.length > 1 ? 's' : ''} (tableur).`); }
+    }
     else if (ds.icsEvent) { const ev = state.events.find(x => x.id === ds.icsEvent); if (ev) downloadIcs([ev], `fi-${isoDate(eventDate(ev))}.ics`); }
     else if (ds.taskFinish) { celebrate(t); act(() => api.save('tasks', { id: ds.taskFinish, status: 'done' }), 'Mission accomplie, merci ! 🙏'); }
     else if (ds.roleUp) act(() => api.moveRole(ds.roleUp, 'up'));
@@ -1465,6 +1771,7 @@
       application: 'FI espace', version: 1, exportedAt: new Date().toISOString(), organisation: state.orgName,
       roles: state.roles, comptes: state.people, membres: strip(state.members), evenements: state.events,
       participants: state.participants, presences: state.attendance, suivis: state.followups, taches: state.tasks,
+      documents: state.documents.map(({ data_url, ...others }) => others),
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -1496,7 +1803,37 @@
   $('#subscribeCal').onclick = () => subscribeForm();
   $('#subscribeCal2').onclick = () => subscribeForm();
   $('#exportCsv').onclick = () => exportAttendanceCsv();
-  $('#memberSearch').oninput = renderMembers;
+  // Tri et filtres : chaque contrôle porte data-ui="vue.clé".
+  const VIEW_RENDER = { members: renderMembers, attendance: renderAttendance, followups: renderFollowups, calendar: renderCalendar, tasks: renderTasks, documents: renderDocuments, admin: renderAdmin };
+  const onFilter = e => {
+    const el = e.target.closest?.('[data-ui]');
+    if (!el) return;
+    const [v, k] = el.dataset.ui.split('.');
+    ui[v][k] = el.value;
+    saveUi();
+    VIEW_RENDER[v]();
+    applyRoleUI();
+  };
+  document.addEventListener('input', onFilter);
+  document.addEventListener('change', onFilter);
+  $$('[data-ui-reset]').forEach(b => { b.onclick = () => {
+    const v = b.dataset.uiReset;
+    ui[v] = { ...UI_DEFAULTS[v] }; saveUi();
+    $$(`[data-ui^="${v}."]`).forEach(el => { el.value = ui[v][el.dataset.ui.split('.')[1]]; });
+    VIEW_RENDER[v](); applyRoleUI();
+  }; });
+  $('#addDocument').onclick = () => documentForm();
+  $('#importMembers').onclick = () => $('#importMembersFile').click();
+  $('#importMembersFile').onchange = async e => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const { added, skipped } = await importMembersCsv(f);
+      toast(`${added} membre${added > 1 ? 's' : ''} ajouté${added > 1 ? 's' : ''}${skipped ? ` · ${skipped} ignoré${skipped > 1 ? 's' : ''} (déjà présents ou vides)` : ''}.`);
+    } catch (err) { toast(friendlyError(err)); }
+    await refresh();
+  };
   $('#menu').onclick = () => $('#sidebar').classList.toggle('open');
   $('#attEvent').onchange = e => { state.attEventId = e.target.value; renderAttendance(); };
   $('#saveAttendance').onclick = () => {

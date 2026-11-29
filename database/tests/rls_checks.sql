@@ -454,6 +454,70 @@ begin
   update public.user_roles set active = true where user_id = 'a0000000-0000-4000-8000-000000000008';
 end $$;
 
+-- ───────── Documents (migration 007) ─────────
+insert into public.fi_documents (id, organization_id, title, category, audience, file_path, file_name) values
+  ('d0c00000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', 'CR équipe', 'compte_rendu', 'team',
+   'aa000000-0000-4000-8000-0000000000aa/d0c00000-0000-4000-8000-000000000001/cr.pdf', 'cr.pdf'),
+  ('d0c00000-0000-4000-8000-000000000002', 'aa000000-0000-4000-8000-0000000000aa', 'Guide pour tous', 'guide', 'all',
+   'aa000000-0000-4000-8000-0000000000aa/d0c00000-0000-4000-8000-000000000002/guide.pdf', 'guide.pdf'),
+  ('d0c00000-0000-4000-8000-000000000003', 'bb000000-0000-4000-8000-0000000000bb', 'Doc FI B', 'autre', 'all', null, null);
+insert into storage.objects (bucket_id, name) values
+  ('fi-documents', 'aa000000-0000-4000-8000-0000000000aa/d0c00000-0000-4000-8000-000000000001/cr.pdf'),
+  ('fi-documents', 'aa000000-0000-4000-8000-0000000000aa/d0c00000-0000-4000-8000-000000000002/guide.pdf');
+
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  if (select string_agg(title, ',') from public.fi_documents) is distinct from 'Guide pour tous' then
+    raise exception 'ÉCHEC : un membre doit voir uniquement les documents ouverts à tous'; end if;
+  if (select count(*) from storage.objects where bucket_id = 'fi-documents') <> 1 then
+    raise exception 'ÉCHEC : un membre accède au fichier d''un document réservé à l''équipe'; end if;
+  begin
+    insert into public.fi_documents (organization_id, title) values ('aa000000-0000-4000-8000-0000000000aa', 'Pirate');
+    raise exception 'ÉCHEC : un membre ajoute un document';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  if (select count(*) from public.fi_documents) <> 2 then raise exception 'ÉCHEC : un adjoint doit voir les 2 documents de sa FI'; end if;
+  begin
+    insert into storage.objects (bucket_id, name) values ('fi-documents', 'aa000000-0000-4000-8000-0000000000aa/x/y.pdf');
+    raise exception 'ÉCHEC : un adjoint dépose un fichier';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare did uuid; who uuid;
+begin
+  insert into public.fi_documents (organization_id, title, category, created_by)
+    values ('aa000000-0000-4000-8000-0000000000aa', 'Nouveau CR', 'compte_rendu', 'a0000000-0000-4000-8000-000000000001')
+    returning id, created_by into did, who;
+  if who <> 'a0000000-0000-4000-8000-000000000002' then raise exception 'ÉCHEC : auteur du document falsifiable'; end if;
+  insert into storage.objects (bucket_id, name) values ('fi-documents', 'aa000000-0000-4000-8000-0000000000aa/' || did || '/cr.docx');
+  update public.fi_documents set file_path = 'aa000000-0000-4000-8000-0000000000aa/' || did || '/cr.docx' where id = did;
+  begin
+    insert into storage.objects (bucket_id, name) values ('fi-documents', 'bb000000-0000-4000-8000-0000000000bb/x/intrus.pdf');
+    raise exception 'ÉCHEC : fichier déposé dans le dossier d''une autre FI';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  begin
+    update public.fi_documents set file_path = 'bb000000-0000-4000-8000-0000000000bb/x/y.pdf' where id = did;
+    raise exception 'ÉCHEC : document pointant vers un fichier d''une autre FI';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  if (select count(*) from public.fi_documents where organization_id = 'bb000000-0000-4000-8000-0000000000bb') <> 0 then
+    raise exception 'ÉCHEC : le responsable voit les documents d''une autre FI'; end if;
+end $$;
+reset role;
+
 -- ───────── Visiteur non connecté ─────────
 select set_config('request.jwt.claims', '', true);
 set local role anon;

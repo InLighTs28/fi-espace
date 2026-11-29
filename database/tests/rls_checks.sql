@@ -1,4 +1,4 @@
--- FI space — vérification des droits (RLS + triggers), après les migrations 001 à 008.
+-- FI space — vérification des droits (RLS + triggers), après les migrations 001 à 009.
 -- Utilisation : Supabase → SQL Editor, coller ce fichier et exécuter.
 -- Tout se passe dans une transaction annulée à la fin (ROLLBACK) : rien n'est conservé.
 -- Le script s'arrête sur la première erreur « ÉCHEC : … ». Sinon la dernière ligne affiche « TOUS LES TESTS RLS SONT PASSÉS ».
@@ -615,6 +615,130 @@ begin
   if mine is distinct from 'Conduite du temps de FI' then raise exception 'ÉCHEC : l''agenda n''indique pas le service de la personne (vu : %)', mine; end if;
   if svc not like '%Conduite de la prière : à pourvoir%' then raise exception 'ÉCHEC : programme des services absent de l''agenda (vu : %)', svc; end if;
 end $$;
+
+
+-- ───────── Chants, souvenirs, tâches récurrentes, appareils (migration 009) ─────────
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  insert into public.fi_songs (id, organization_id, title, themes) values
+    ('50000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', 'Chant A', array['adoration']),
+    ('50000000-0000-4000-8000-000000000002', 'aa000000-0000-4000-8000-0000000000aa', 'Chant B', '{}');
+  insert into public.tasks (id, organization_id, title, assigned_to, due_at, recurrence)
+    values ('d5000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', 'Préparer la salle', 'a0000000-0000-4000-8000-000000000008', '2026-12-01', 'weekly');
+  begin
+    insert into public.fi_songs (organization_id, title, link) values ('aa000000-0000-4000-8000-0000000000aa', 'X', 'javascript:alert(1)');
+    raise exception 'ÉCHEC : lien de chant non sécurisé accepté';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+  begin
+    update public.fi_documents set cards = '{"q":1}'::jsonb where id = 'd0c00000-0000-4000-8000-000000000001';
+    raise exception 'ÉCHEC : fiches mal formées acceptées';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare n int;
+begin
+  if (select count(*) from public.fi_songs) <> 2 then raise exception 'ÉCHEC : un membre doit lire le répertoire'; end if;
+  begin
+    insert into public.fi_songs (organization_id, title) values ('aa000000-0000-4000-8000-0000000000aa', 'Pirate');
+    raise exception 'ÉCHEC : un membre ajoute un chant au répertoire';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+  -- Il conduit le temps de FI de « FI ouverte » : il peut choisir les chants de cette date…
+  insert into public.event_songs (event_id, song_id, organization_id, position)
+    values ('e1000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', 1);
+  -- …mais pas ceux d'une autre date.
+  begin
+    insert into public.event_songs (event_id, song_id, organization_id)
+      values ('e1000000-0000-4000-8000-000000000003', '50000000-0000-4000-8000-000000000002', 'aa000000-0000-4000-8000-0000000000aa');
+    raise exception 'ÉCHEC : un membre modifie la liste de chants d''une date où il ne sert pas';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+
+  -- Souvenirs : un membre partage un moment et une photo.
+  insert into public.fi_moments (id, organization_id, title, created_by)
+    values ('60000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', 'Sortie bowling', 'a0000000-0000-4000-8000-000000000002');
+  if (select created_by from public.fi_moments where id = '60000000-0000-4000-8000-000000000001') <> 'a0000000-0000-4000-8000-000000000008' then
+    raise exception 'ÉCHEC : auteur du souvenir falsifiable'; end if;
+  insert into storage.objects (bucket_id, name) values ('fi-moments', 'aa000000-0000-4000-8000-0000000000aa/60000000-0000-4000-8000-000000000001/p1.jpg');
+  insert into public.fi_moment_media (id, organization_id, moment_id, file_path, mime_type)
+    values ('61000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', '60000000-0000-4000-8000-000000000001',
+            'aa000000-0000-4000-8000-0000000000aa/60000000-0000-4000-8000-000000000001/p1.jpg', 'image/jpeg');
+  begin
+    insert into public.fi_moment_media (organization_id, moment_id, file_path, mime_type)
+      values ('aa000000-0000-4000-8000-0000000000aa', '60000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa/60000000-0000-4000-8000-000000000001/x.exe', 'application/x-msdownload');
+    raise exception 'ÉCHEC : type de fichier dangereux accepté';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+
+  -- Tâche récurrente : la terminer crée la suivante.
+  update public.tasks set status = 'done' where id = 'd5000000-0000-4000-8000-000000000001';
+  if not exists (select 1 from public.tasks where title = 'Préparer la salle' and due_at = '2026-12-08' and status = 'todo' and recurrence = 'weekly'
+                 and assigned_to = 'a0000000-0000-4000-8000-000000000008') then
+    raise exception 'ÉCHEC : la tâche récurrente suivante n''a pas été créée'; end if;
+  if (select recurrence from public.tasks where id = 'd5000000-0000-4000-8000-000000000001') is not null then
+    raise exception 'ÉCHEC : la répétition reste sur l''ancienne tâche'; end if;
+  begin
+    update public.tasks set recurrence = 'monthly' where title = 'Préparer la salle' and status = 'todo';
+    raise exception 'ÉCHEC : un membre change la répétition de sa tâche';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+
+  -- Appareils : chacun gère uniquement les siens.
+  insert into public.push_subscriptions (organization_id, endpoint, p256dh, auth_key, device_label)
+    values ('aa000000-0000-4000-8000-0000000000aa', 'https://push.exemple.test/abc', 'k', 'a', 'Téléphone');
+  begin
+    insert into public.push_subscriptions (user_id, organization_id, endpoint, p256dh, auth_key)
+      values ('a0000000-0000-4000-8000-000000000002', 'aa000000-0000-4000-8000-0000000000aa', 'https://push.exemple.test/pirate', 'k', 'a');
+    raise exception 'ÉCHEC : appareil enregistré au nom d''un autre';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+  begin
+    perform public.server_secret('vapid_private');
+    raise exception 'ÉCHEC : un utilisateur lit un secret du serveur';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+end $$;
+reset role;
+
+-- Adjoint 2 (aucun droit sur les souvenirs) : ne peut ni retirer le souvenir d'un autre ni y ajouter des fichiers.
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare n int;
+begin
+  if (select count(*) from public.fi_moment_media) <> 1 then raise exception 'ÉCHEC : la FI doit voir les souvenirs partagés'; end if;
+  if (select count(*) from storage.objects where bucket_id = 'fi-moments') <> 1 then raise exception 'ÉCHEC : la FI doit voir les photos partagées'; end if;
+  if (select count(*) from public.push_subscriptions) <> 0 then raise exception 'ÉCHEC : appareils des autres visibles'; end if;
+  delete from public.fi_moment_media where id = '61000000-0000-4000-8000-000000000001';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'ÉCHEC : un compte retire le souvenir d''un autre'; end if;
+  begin
+    insert into storage.objects (bucket_id, name) values ('fi-moments', 'aa000000-0000-4000-8000-0000000000aa/60000000-0000-4000-8000-000000000001/intrus.jpg');
+    raise exception 'ÉCHEC : fichier ajouté au souvenir d''un autre';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+end $$;
+reset role;
+
+-- Admin d'une autre FI : ne voit rien.
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000005","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  if (select count(*) from public.fi_songs) + (select count(*) from public.fi_moments) + (select count(*) from public.event_songs)
+     + (select count(*) from storage.objects where bucket_id = 'fi-moments') <> 0 then
+    raise exception 'ÉCHEC : la FI B voit les chants ou souvenirs de la FI A'; end if;
+end $$;
+reset role;
+
+-- Responsable FI (« Modérer les souvenirs ») : peut retirer.
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare n int;
+begin
+  delete from public.fi_moment_media where id = '61000000-0000-4000-8000-000000000001';
+  get diagnostics n = row_count;
+  if n <> 1 then raise exception 'ÉCHEC : le modérateur ne peut pas retirer un souvenir'; end if;
+end $$;
+reset role;
 
 
 -- ───────── Visiteur non connecté ─────────

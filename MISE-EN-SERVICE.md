@@ -51,3 +51,13 @@ Se connecter sur le site → **Administration → Inviter une personne** : d’a
 ---
 
 **Plus rapide :** faites les étapes 1 à 4 (copier-coller dans Supabase), lancez `npx supabase login` dans un terminal, puis donnez-moi l’URL du projet et la clé anon : je fais les étapes 6 et 7 (fonctions serveur, `config.js`, publication) et je vérifie la connexion.
+
+## Notifications, rappels automatiques et secrets (migrations 009 et 010)
+
+- Les secrets ne sont **jamais** dans ce dépôt : ils sont rangés dans le coffre Supabase (Vault), lisibles uniquement par les fonctions serveur.
+  À créer une fois (SQL Editor) : `vapid_public`, `vapid_private` (clés Web Push), `cron_secret` (valeur aléatoire), `reminders_url`
+  (`https://<projet>.supabase.co/functions/v1/send-reminders`). La clé **publique** Web Push va aussi dans `config.js` (`vapidPublicKey`).
+- Migration 010 : tâche planifiée `fi-space-rappels` (toutes les heures à hh:05) qui appelle la fonction de rappels avec le secret du coffre.
+- Chaque personne active les notifications sur chacun de ses appareils dans **Mon compte → Notifications sur mes appareils**
+  (sur iPhone : ajouter d’abord FI space à l’écran d’accueil). Les e-mails s’ajoutent dès que Resend est configuré.
+- Stockage gratuit Supabase : 1 Go au total (photos allégées automatiquement ; vidéos jusqu’à 50 Mo chacune).

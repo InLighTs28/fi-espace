@@ -10,7 +10,14 @@
 //     - dimanche à partir de 18 h           → récapitulatif avant le bilan de 20 h.
 //  2. Depuis l'application (jeton de session) :
 //     - { organization_id, kind: "test" }                → e-mail de test à soi-même ;
-//     - { organization_id, kind: "event", event_id }     → rappel immédiat d'une rencontre (responsables/admin).
+//     - { organization_id, kind: "event", event_id }     → rappel immédiat d'une rencontre (responsables/admin) ;
+//     - { organization_id, kind: "service_new", service_ids } → « vous êtes programmé » aux personnes concernées (gérer le planning) ;
+//     - { organization_id, kind: "moment", moment_id }   → nouveau souvenir partagé (auteur du souvenir) ;
+//     - { organization_id, kind: "document", document_id } → nouveau compte rendu (gérer les documents) ;
+//     - { organization_id, kind: "push_test" }           → notification d'essai sur ses propres appareils.
+//
+// Canaux : notification sur chaque appareil (Web Push, préférences par appareil) et e-mail (si Resend est configuré).
+// Secrets : lus dans l'environnement, sinon dans le coffre Supabase (fonction server_secret, réservée au serveur).
 //
 // Chaque envoi est noté dans reminder_log pour ne jamais envoyer deux fois le même rappel.
 // Préférences : table notification_prefs (absence de ligne = tout activé).
@@ -19,13 +26,14 @@
 // Déploiement : supabase functions deploy send-reminders --no-verify-jwt
 //   (la fonction vérifie elle-même le secret du planificateur ou la session de l'utilisateur).
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
+import webpush from "npm:web-push@3.6.7";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
 const MAIL_FROM = Deno.env.get("MAIL_FROM") ?? "";
-const CRON_SECRET = Deno.env.get("CRON_SECRET") ?? "";
+const ENV_CRON_SECRET = Deno.env.get("CRON_SECRET") ?? "";
 const SITE_URL = Deno.env.get("SITE_URL") || "https://inlights28.github.io/fi-espace/";
 const TZ = Deno.env.get("APP_TIMEZONE") ?? "Europe/Paris";
 const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") || "https://inlights28.github.io,https://localhost,capacitor://localhost,http://localhost:5317")
@@ -38,6 +46,48 @@ type Ev = { id: string; title: string; starts_at: string; location: string | nul
 const SERVICE_LABELS: Record<string, string> = { conduite_priere: "Conduite de la prière", conduite_fi: "Conduite du temps de FI", louange: "Louange", partage: "Temps de partage", accueil: "Accueil", autre: "Service" };
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+
+// ───────── Secrets (coffre) et notifications par appareil ─────────
+const secretCache = new Map<string, string>();
+async function secret(name: string) {
+  if (!secretCache.has(name)) {
+    const { data } = await admin.rpc("server_secret", { secret_name: name });
+    secretCache.set(name, typeof data === "string" ? data : "");
+  }
+  return secretCache.get(name)!;
+}
+let vapidReady: boolean | null = null;
+async function ensureVapid() {
+  if (vapidReady !== null) return vapidReady;
+  const pub = Deno.env.get("VAPID_PUBLIC_KEY") || await secret("vapid_public");
+  const priv = Deno.env.get("VAPID_PRIVATE_KEY") || await secret("vapid_private");
+  vapidReady = Boolean(pub && priv);
+  if (vapidReady) webpush.setVapidDetails(SITE_URL.replace(/\/$/, ""), pub, priv);
+  return vapidReady;
+}
+// Catégorie de préférence (réglée sur chaque appareil) pour chaque type de message.
+const CATEGORY: Record<string, string> = { event: "events", manual: "events", digest: "events", task: "tasks", followup: "tasks",
+  service_ask: "services", service_due: "services", service_new: "services", document: "documents", moment: "moments", test: "services" };
+type PushMsg = { title: string; body: string; tag?: string; url?: string };
+async function pushTo(orgId: string, userId: string, kind: string, msg: PushMsg) {
+  const { data: subs } = await admin.from("push_subscriptions").select("id,endpoint,p256dh,auth_key,prefs").eq("user_id", userId).eq("organization_id", orgId);
+  if (!subs?.length || !(await ensureVapid())) return 0;
+  let sent = 0;
+  for (const s of subs) {
+    if ((s.prefs as Record<string, boolean> | null)?.[CATEGORY[kind] ?? "events"] === false) continue;
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } },
+        JSON.stringify({ ...msg, url: msg.url ?? SITE_URL }), { TTL: 86400, urgency: "normal" });
+      sent++;
+      await admin.from("push_subscriptions").update({ last_used_at: new Date().toISOString() }).eq("id", s.id);
+    } catch (e) {
+      const code = (e as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) await admin.from("push_subscriptions").delete().eq("id", s.id); // appareil désinscrit
+    }
+  }
+  return sent;
+}
+const mailReady = () => Boolean(RESEND_API_KEY && MAIL_FROM);
 
 // ───────── Outils ─────────
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -89,18 +139,18 @@ async function sendMail(to: string, subject: string, html: string) {
 }
 
 // Envoie une seule fois par (kind, ref_key, user) grâce à la contrainte unique du journal.
-async function sendOnce(orgId: string, kind: string, refKey: string, userId: string, subject: string, html: string) {
-  const to = await emailOf(userId);
-  if (!to) return false;
+// Notification sur les appareils de la personne + e-mail (si configuré et si html est fourni).
+async function sendOnce(orgId: string, kind: string, refKey: string, userId: string, subject: string, html: string | null, push?: PushMsg) {
   const { error } = await admin.from("reminder_log").insert({ organization_id: orgId, kind, ref_key: refKey, user_id: userId });
-  if (error) return false; // déjà envoyé (doublon) ou erreur : on n'envoie pas
-  try {
-    await sendMail(to, subject, html);
-    return true;
-  } catch (e) {
-    await admin.from("reminder_log").delete().match({ kind, ref_key: refKey, user_id: userId }); // permettra un nouvel essai
-    throw e;
+  if (error) return false; // déjà envoyé (doublon) : on n'envoie pas
+  let delivered = 0;
+  try { delivered += await pushTo(orgId, userId, kind, push ?? { title: subject, body: "", tag: refKey }); } catch { /* on tente l'e-mail */ }
+  if (html && mailReady()) {
+    const to = await emailOf(userId);
+    if (to) { try { await sendMail(to, subject, html); delivered++; } catch { /* nouvel essai au prochain passage */ } }
   }
+  if (!delivered) await admin.from("reminder_log").delete().match({ kind, ref_key: refKey, user_id: userId }); // nouvel essai plus tard
+  return delivered > 0;
 }
 
 async function loadPrefs(orgId: string) {
@@ -158,7 +208,8 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
   for (const ev of (events ?? []) as Ev[]) {
     for (const p of await eventRecipients(ev, people)) {
       if (!prefs(p.user_id).event_reminders) continue;
-      if (await sendOnce(org.id, "event", ev.id, p.user_id, `Rappel : ${ev.title}`, layout("Rencontre à venir", eventHtml(ev), org.name))) stats.events++;
+      if (await sendOnce(org.id, "event", ev.id, p.user_id, `Rappel : ${ev.title}`, layout("Rencontre à venir", eventHtml(ev), org.name),
+        { title: `📅 ${ev.title}`, body: `${fmtWhen(ev.starts_at)}${ev.location ? ` · ${ev.location}` : ""}`, tag: `event-${ev.id}` })) stats.events++;
     }
   }
 
@@ -169,6 +220,9 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
     .select("id,service,label,assigned_to,status,note,fi_events!inner(id,title,starts_at,location,notes)")
     .eq("organization_id", org.id).not("assigned_to", "is", null).neq("status", "declined")
     .gte("fi_events.starts_at", now.toISOString()).lte("fi_events.starts_at", new Date(+now + 21 * 864e5).toISOString());
+  // Déjà prévenus au moment de la programmation (« service_new ») : pas de seconde demande, seulement la relance à J-3.
+  const { data: asked } = await admin.from("reminder_log").select("ref_key").eq("organization_id", org.id).eq("kind", "service_new");
+  const alreadyAsked = new Set((asked ?? []).map((a) => a.ref_key));
   for (const s of services ?? []) {
     // deno-lint-ignore no-explicit-any
     const ev = (s as any).fi_events as Ev;
@@ -176,14 +230,16 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
     const label = s.label || SERVICE_LABELS[s.service] || "Service";
     const hoursLeft = (+new Date(ev.starts_at) - +now) / 3600e3;
     const details = `${eventHtml(ev)}${s.note ? `<p style="margin:12px 0 0"><b>Consigne :</b> ${esc(s.note)}</p>` : ""}`;
-    if (s.status === "pending") {
+    if (s.status === "pending" && !(hoursLeft > 72 && alreadyAsked.has(`${s.id}:${s.assigned_to}`))) {
       const round = hoursLeft <= 72 ? "relance" : "demande";
       const body = `<p style="margin:0 0 14px">Vous êtes programmé pour <b>${esc(label)}</b>. Merci de confirmer votre disponibilité dans FI space (vue d'ensemble → « ✓ Je confirme » ou « Indisponible »).</p>${details}`;
-      if (await sendOnce(org.id, "service_ask", `${s.id}:${s.assigned_to}:${round}`, s.assigned_to, `À confirmer : ${label} — ${ev.title}`, layout("Pouvez-vous confirmer ?", body, org.name))) stats.services++;
+      if (await sendOnce(org.id, "service_ask", `${s.id}:${s.assigned_to}:${round}`, s.assigned_to, `À confirmer : ${label} — ${ev.title}`, layout("Pouvez-vous confirmer ?", body, org.name),
+        { title: `🙏 À confirmer : ${label}`, body: `${ev.title} — ${fmtWhen(ev.starts_at)}. Touchez pour répondre.`, tag: `svc-${s.id}` })) stats.services++;
     }
     if (hoursLeft <= 30) {
       const body = `<p style="margin:0 0 14px">Rappel : demain, vous assurez <b>${esc(label)}</b>. Merci pour votre service 🙏</p>${details}`;
-      if (await sendOnce(org.id, "service_due", `${s.id}:${s.assigned_to}`, s.assigned_to, `Demain : ${label} — ${ev.title}`, layout("Votre service de demain", body, org.name))) stats.services++;
+      if (await sendOnce(org.id, "service_due", `${s.id}:${s.assigned_to}`, s.assigned_to, `Demain : ${label} — ${ev.title}`, layout("Votre service de demain", body, org.name),
+        { title: `⭐ Demain : ${label}`, body: `${ev.title} — ${fmtWhen(ev.starts_at)}`, tag: `svc-due-${s.id}` })) stats.services++;
     }
   }
 
@@ -193,7 +249,7 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
   for (const t of tasks ?? []) {
     if (!people.some((p) => p.user_id === t.assigned_to) || !prefs(t.assigned_to).task_reminders) continue;
     const body = `<p style="margin:0">Votre mission arrive à échéance <b>${esc(fmtDay(t.due_at))}</b> :</p><p style="margin:10px 0 0;font-size:16px"><b>${esc(t.title)}</b></p>${t.description ? `<p style="margin:6px 0 0;color:#5d6862">${esc(t.description)}</p>` : ""}`;
-    if (await sendOnce(org.id, "task", `${t.id}:${t.due_at}`, t.assigned_to, `Échéance demain : ${t.title}`, layout("Mission à terminer", body, org.name))) stats.tasks++;
+    if (await sendOnce(org.id, "task", `${t.id}:${t.due_at}`, t.assigned_to, `Échéance demain : ${t.title}`, layout("Mission à terminer", body, org.name), { title: "✅ Mission pour demain", body: t.title, tag: `task-${t.id}` })) stats.tasks++;
   }
 
   // Suivis prévus demain.
@@ -202,7 +258,7 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
   for (const f of follows ?? []) {
     if (!people.some((p) => p.user_id === f.owner_user_id) || !prefs(f.owner_user_id).task_reminders) continue;
     const body = `<p style="margin:0">Suivi prévu <b>${esc(fmtDay(f.due_at))}</b> :</p><p style="margin:10px 0 0"><b>${esc(f.contact_label)}</b> — ${esc(f.next_action)}</p>`;
-    if (await sendOnce(org.id, "followup", `${f.id}:${f.due_at}`, f.owner_user_id, `Suivi à faire demain : ${f.contact_label}`, layout("Prendre des nouvelles", body, org.name))) stats.followups++;
+    if (await sendOnce(org.id, "followup", `${f.id}:${f.due_at}`, f.owner_user_id, `Suivi à faire demain : ${f.contact_label}`, layout("Prendre des nouvelles", body, org.name), { title: `♡ Suivi : ${f.contact_label}`, body: f.next_action, tag: `follow-${f.id}` })) stats.followups++;
   }
 
   // Dimanche soir : récapitulatif avant le bilan de 20 h.
@@ -226,7 +282,7 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
 <p style="margin:16px 0 4px"><b>Cette semaine</b></p><ul style="margin:0;padding-left:20px">${eventsList}</ul>
 <p style="margin:16px 0 4px"><b>Vos missions ouvertes (${mine.length})</b></p><ul style="margin:0;padding-left:20px">${mine.map((t) => `<li>${esc(t.title)}${t.due_at ? ` — ${esc(fmtDay(t.due_at))}` : ""}</li>`).join("") || "<li>Rien en attente 🙏</li>"}</ul>
 ${leader ? `<p style="margin:16px 0 0">Pour toute la FI : <b>${(openTasks ?? []).length}</b> tâches ouvertes dont <b>${late}</b> en retard, <b>${(openFollows ?? []).length}</b> suivis à mener d'ici 7 jours.</p>` : ""}`;
-      if (await sendOnce(org.id, "digest", isoWeek(today), p.user_id, "Récapitulatif avant le bilan du dimanche", layout("Bilan de la semaine", body, org.name))) stats.digests++;
+      if (await sendOnce(org.id, "digest", isoWeek(today), p.user_id, "Récapitulatif avant le bilan du dimanche", layout("Bilan de la semaine", body, org.name), { title: "◔ Bilan du dimanche", body: `${mine.length} mission${mine.length > 1 ? "s" : ""} ouverte${mine.length > 1 ? "s" : ""} · la semaine à venir dans FI space`, tag: "digest" })) stats.digests++;
     }
   }
   return stats;
@@ -253,7 +309,8 @@ Deno.serve(async (req) => {
   // 1) Planificateur
   const cronHeader = req.headers.get("x-cron-secret");
   if (cronHeader !== null) {
-    if (!CRON_SECRET || cronHeader !== CRON_SECRET) return reply(401, { error: "Secret invalide" });
+    const expected = ENV_CRON_SECRET || await secret("cron_secret");
+    if (!expected || cronHeader.length !== expected.length || cronHeader !== expected) return reply(401, { error: "Secret invalide" });
     const { data: orgs, error } = await admin.from("organizations").select("id,name");
     if (error) return reply(500, { error: "Lecture des organisations impossible" });
     const results: Record<string, unknown> = {};
@@ -287,6 +344,51 @@ Deno.serve(async (req) => {
         "<p style=\"margin:0\">Ce message confirme que vous recevrez les rappels de rencontres, de missions et le récapitulatif du dimanche.</p>", org.name));
       return reply(200, { ok: true, sent: 1 });
     }
+    if (body.kind === "push_test") {
+      const sent = await pushTo(orgId, who.user.id, "test", { title: "🔔 FI space", body: "Les notifications fonctionnent sur cet appareil.", tag: "test" });
+      return reply(200, { ok: true, sent });
+    }
+    if (body.kind === "service_new") {
+      const ids = (Array.isArray(body.service_ids) ? body.service_ids : []).map(String).filter((x) => UUID_RE.test(x)).slice(0, 60);
+      const { data: allowed } = await asCaller.rpc("has_perm", { target_org: orgId, perm: "manage_events" });
+      if (allowed !== true) return reply(403, { error: "Votre rôle ne permet pas de programmer des services" });
+      // Lecture avec les droits de l'appelant : uniquement des services de sa FI.
+      const { data: list } = await asCaller.from("event_services").select("id,service,label,assigned_to,status,note,fi_events(id,title,starts_at,location,notes)")
+        .eq("organization_id", orgId).in("id", ids).not("assigned_to", "is", null).eq("status", "pending");
+      let sent = 0;
+      for (const s of list ?? []) {
+        // deno-lint-ignore no-explicit-any
+        const ev = (s as any).fi_events as Ev;
+        if (!ev || new Date(ev.starts_at) < new Date()) continue;
+        const label = s.label || SERVICE_LABELS[s.service] || "Service";
+        const html = layout("Vous êtes programmé", `<p style="margin:0 0 14px">Vous êtes programmé pour <b>${esc(label)}</b>. Merci de confirmer dans FI space (« ✓ Je confirme » ou « Indisponible »).</p>${eventHtml(ev)}${s.note ? `<p style="margin:12px 0 0"><b>Consigne :</b> ${esc(s.note)}</p>` : ""}`, org.name);
+        if (await sendOnce(orgId, "service_new", `${s.id}:${s.assigned_to}`, s.assigned_to!, `À confirmer : ${label} — ${ev.title}`, html,
+          { title: `🙏 Vous êtes programmé : ${label}`, body: `${ev.title} — ${fmtWhen(ev.starts_at)}. Touchez pour confirmer.`, tag: `svc-${s.id}` })) sent++;
+      }
+      return reply(200, { ok: true, sent });
+    }
+    if (body.kind === "moment" || body.kind === "document") {
+      const id = String(body.moment_id ?? body.document_id ?? "");
+      if (!UUID_RE.test(id)) return reply(400, { error: "Élément invalide" });
+      const people = await loadPeople(orgId);
+      let targets: Person[] = []; let msg: PushMsg;
+      if (body.kind === "moment") {
+        const { data: m } = await asCaller.from("fi_moments").select("id,title,created_by").eq("id", id).eq("organization_id", orgId).single();
+        if (!m || m.created_by !== who.user.id) return reply(403, { error: "Accès refusé" });
+        const author = people.find((p) => p.user_id === who.user.id)?.display_name ?? "Quelqu'un";
+        targets = people; msg = { title: "📷 Nouveau souvenir", body: `${author} a partagé « ${m.title} »`, tag: `moment-${m.id}` };
+      } else {
+        const { data: allowed } = await asCaller.rpc("has_perm", { target_org: orgId, perm: "manage_documents" });
+        if (allowed !== true) return reply(403, { error: "Accès refusé" });
+        const { data: d } = await asCaller.from("fi_documents").select("id,title,audience").eq("id", id).eq("organization_id", orgId).single();
+        if (!d) return reply(404, { error: "Document introuvable" });
+        targets = d.audience === "all" ? people : people.filter((p) => hasP(p, "view_all_events") || hasP(p, "manage_documents"));
+        msg = { title: "🗂 Nouveau document", body: `« ${d.title} » est disponible dans FI space.`, tag: `doc-${d.id}` };
+      }
+      let sent = 0;
+      for (const p of targets) if (p.user_id !== who.user.id && await sendOnce(orgId, body.kind, id, p.user_id, msg.title, null, msg)) sent++;
+      return reply(200, { ok: true, sent });
+    }
     if (body.kind === "event") {
       const { data: allowed } = await asCaller.rpc("has_perm", { target_org: orgId, perm: "send_reminders" });
       if (allowed !== true) return reply(403, { error: "Votre rôle ne permet pas d'envoyer des rappels" });
@@ -301,7 +403,8 @@ Deno.serve(async (req) => {
       let sent = 0;
       for (const p of await eventRecipients(ev as Ev, people)) {
         if (!prefs(p.user_id).event_reminders) continue;
-        if (await sendOnce(orgId, "manual", `${ev.id}:${stamp}`, p.user_id, `Rappel : ${ev.title}`, layout("Rappel de rencontre", eventHtml(ev), org.name))) sent++;
+        if (await sendOnce(orgId, "manual", `${ev.id}:${stamp}`, p.user_id, `Rappel : ${ev.title}`, layout("Rappel de rencontre", eventHtml(ev), org.name),
+          { title: `📅 Rappel : ${ev.title}`, body: fmtWhen(ev.starts_at), tag: `event-${ev.id}` })) sent++;
       }
       return reply(200, { ok: true, sent });
     }

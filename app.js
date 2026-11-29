@@ -34,11 +34,14 @@
     view_stats: ['Voir les statistiques', 'Graphiques et export des présences.'],
     send_reminders: ['Envoyer des rappels', 'Bouton « ✉ Rappel » du planning.'],
     manage_documents: ['Gérer les documents', 'Importer, modifier et supprimer comptes rendus et fichiers.'],
+    manage_worship: ['Gérer les chants', 'Répertoire de chants et listes de chants de chaque date.'],
+    manage_moments: ['Modérer les souvenirs', 'Retirer les photos et vidéos partagées par d’autres.'],
   };
-  const LEADER_PERMS = ['manage_members', 'manage_attendance', 'manage_followups', 'manage_events', 'manage_tasks', 'view_all_events', 'view_stats', 'send_reminders', 'manage_documents'];
+  const LEADER_PERMS = ['manage_members', 'manage_attendance', 'manage_followups', 'manage_events', 'manage_tasks', 'view_all_events', 'view_stats', 'send_reminders', 'manage_documents', 'manage_worship', 'manage_moments'];
   const MEMBER_STATUS = { active: 'Actif', occasional: 'Occasionnel', to_contact: 'À recontacter', former: 'Ancien membre' };
   const FOLLOW_STATUS = { open: 'À planifier', planned: 'Planifié', done: 'Terminé' };
   const TASK_STATUS = { todo: 'À faire', in_progress: 'En cours', done: 'Terminé' };
+  const RECURRENCES = { '': 'Aucune (tâche unique)', weekly: 'Chaque semaine', biweekly: 'Toutes les deux semaines', monthly: 'Chaque mois' };
   const AUDIENCES = { all: 'Tout le monde (membres compris)', team: 'Équipe uniquement', selected: 'Membres choisis' };
   const EVENT_KINDS = { rencontre: ['Rencontre FI', '✦'], priere: ['Temps de prière', '🙏'], jeune: ['Jeûne', '🕊'], sortie: ['Sortie fraternelle', '☀'], bilan: ['Bilan', '◔'], formation: ['Formation', '📖'], autre: ['Autre', '•'] };
   const SERVICES = { conduite_priere: 'Conduite de la prière', conduite_fi: 'Conduite du temps de FI', louange: 'Louange', partage: 'Temps de partage', accueil: 'Accueil', autre: 'Autre service' };
@@ -46,7 +49,7 @@
   const DEFAULT_SERVICES = { rencontre: ['conduite_priere', 'conduite_fi'], priere: ['conduite_priere'], jeune: ['conduite_priere'], sortie: [], bilan: [], formation: [], autre: [] };
   const guessKind = title => { const t = norm(title); return /bilan/.test(t) ? 'bilan' : /sortie/.test(t) ? 'sortie' : /jeun/.test(t) ? 'jeune' : /priere/.test(t) ? 'priere' : /formation/.test(t) ? 'formation' : 'rencontre'; };
   const kindOf = e => e.kind || guessKind(e.title);
-  const VIEW_LABELS = { dashboard: 'Vue d’ensemble', members: 'Membres', attendance: 'Présences', followups: 'Suivis & contacts', calendar: 'Planning FI', tasks: 'Tâches', services: 'Programme des services', documents: 'Documents', guide: 'Guide de la FI', stats: 'Statistiques', account: 'Mon compte', admin: 'Administration' };
+  const VIEW_LABELS = { dashboard: 'Vue d’ensemble', members: 'Membres', attendance: 'Présences', followups: 'Suivis & contacts', calendar: 'Planning FI', tasks: 'Tâches', services: 'Programme des services', documents: 'Documents', guide: 'Guide de la FI', songs: 'Répertoire de chants', moments: 'Souvenirs', stats: 'Statistiques', account: 'Mon compte', admin: 'Administration' };
   const DEFAULT_PREFS = { event_reminders: true, task_reminders: true, weekly_digest: true };
   const WEEKDAYS = [[1, 'Lundi'], [2, 'Mardi'], [3, 'Mercredi'], [4, 'Jeudi'], [5, 'Vendredi'], [6, 'Samedi'], [0, 'Dimanche']];
   // Palette des graphiques (validée daltonisme) : terminé, en cours, à faire.
@@ -143,7 +146,7 @@
   let sb = null;
   const emptyData = () => ({
     perms: new Set(), myRoleIds: [], myMemberId: null, roles: [], people: [], members: [], events: [], participants: {},
-    attendance: [], followups: [], tasks: [], documents: [], services: [], guide: [], photoUrls: {}, prefs: { ...DEFAULT_PREFS },
+    attendance: [], followups: [], tasks: [], documents: [], services: [], guide: [], songs: [], setlists: [], moments: [], moments_media: [], mediaUrls: {}, devices: [], photoUrls: {}, prefs: { ...DEFAULT_PREFS },
   });
   const state = {
     userId: null, email: '', displayName: '', orgId: null, orgName: '', memberships: [],
@@ -255,7 +258,24 @@
       ['de1', 'conduite_fi', 'demo-lea', 'pending'], ['de1', 'conduite_priere', 'demo-camille', 'pending'], ['de1', 'louange', null, 'pending'],
       ['deP', 'conduite_priere', null, 'pending'], ['de3', 'conduite_fi', null, 'pending'], ['de3', 'conduite_priere', 'demo-hugo', 'declined'],
     ].map(([event_id, service, assigned_to, status], i) => ({ id: `ds${i}`, event_id, service, label: null, assigned_to, assignee_name: nameOf(assigned_to), status, note: null }));
-    return { orgName: 'FI de démonstration', defaultUser: 'demo-marie', roles, people, members, events, participants: { de2: ['dm0', 'dm4'] }, attendance, followups, tasks, documents, services, guide: [], photos: {}, prefs: {} };
+    const songs = [
+      ['Chant d’ouverture (fictif)', 'Auteur fictif', 'Ré', ['louange', 'ouverture'], 'Couplet 1 — paroles fictives de démonstration\nNous venons ensemble, le cœur ouvert\n\nRefrain\nMerci pour ce temps partagé'],
+      ['Chant d’adoration (fictif)', 'Auteur fictif', 'Mi', ['adoration'], 'Paroles fictives de démonstration\nUn temps calme pour adorer\n\nRefrain\nTu es là, au milieu de nous'],
+      ['Chant de prière (fictif)', 'Auteur fictif', 'Sol', ['prière'], 'Paroles fictives de démonstration\nÉcoute nos prières'],
+      ['Chant d’envoi (fictif)', 'Auteur fictif', 'La', ['envoi', 'louange'], 'Paroles fictives de démonstration\nAllons porter la joie'],
+    ].map(([title, artist, song_key, themes, lyrics], i) => ({ id: `dsg${i}`, title, artist, song_key, themes, lyrics, link: null, notes: null }));
+    const setlists = [{ event_id: 'de0', song_id: 'dsg0', position: 0 }, { event_id: 'de0', song_id: 'dsg1', position: 1 }, { event_id: 'de-1', song_id: 'dsg2', position: 0 }];
+    const svgPhoto = (a, b, label) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="800" height="560" fill="url(#g)"/><text x="400" y="290" font-family="sans-serif" font-size="34" fill="#fff" text-anchor="middle">${label}</text></svg>`)}`;
+    const moments = [
+      { id: 'dmo0', title: 'Sortie fraternelle (fictif)', moment_date: day(-12), event_id: null, description: 'Photos fictives de démonstration.', created_by: 'demo-thomas' },
+      { id: 'dmo1', title: 'Soirée louange (fictif)', moment_date: day(-7), event_id: 'de-1', description: 'Un beau moment ensemble (images fictives).', created_by: 'demo-camille' },
+    ];
+    const moments_media = [
+      ['dmo0', '#0f7a55', '#1798a8', 'Photo fictive 1'], ['dmo0', '#d9932b', '#c4573a', 'Photo fictive 2'], ['dmo0', '#5a3fa8', '#1798a8', 'Photo fictive 3'],
+      ['dmo1', '#245342', '#c4a35f', 'Photo fictive 4'],
+    ].map(([moment_id, a, b, label], i) => ({ id: `dmm${i}`, moment_id, mime_type: 'image/svg+xml', created_by: moments.find(m => m.id === moment_id).created_by, data_url: svgPhoto(a, b, label) }));
+    tasks.push({ id: 'dtR', title: 'Envoyer le rappel de la rencontre', description: 'Tâche récurrente (fictive).', assigned_to: 'demo-marie', due_at: day(1), status: 'todo', recurrence: 'weekly' });
+    return { orgName: 'FI de démonstration', defaultUser: 'demo-marie', roles, people, members, events, participants: { de2: ['dm0', 'dm4'] }, attendance, followups, tasks, documents, services, guide: [], songs, setlists, moments, moments_media, photos: {}, prefs: {} };
   }
 
   // Transforme le fichier privé (format simple, par noms) en données de l'application.
@@ -274,7 +294,7 @@
     const at = (d, t) => new Date(`${d}T${t || '19:00'}`).toISOString();
     return {
       version: data.version || 1, orgName: data.orgName || 'FI', defaultUser: uid(data.me) || people[0]?.user_id,
-      roles, people, members, participants: {}, attendance: [], documents: [], services: [], guide: [], photos: {}, prefs: {},
+      roles, people, members, participants: {}, attendance: [], documents: [], services: [], guide: [], songs: [], setlists: [], moments: [], moments_media: [], photos: {}, prefs: {},
       events: (data.events || []).map((e, i) => ({ id: `le${i}`, title: e.title, starts_at: at(e.date, e.time), ends_at: null, location: e.location || null, notes: e.notes || null, audience: e.audience || 'all', kind: e.kind || guessKind(e.title) })),
       followups: (data.followups || []).map((f, i) => ({ id: `lf${i}`, contact_label: f.contact, next_action: f.action, owner_user_id: uid(f.owner), due_at: f.due || null, status: f.status || 'open' })),
       tasks: (data.tasks || []).map((t, i) => ({ id: `lt${i}`, title: t.title, description: t.description || null, assigned_to: uid(t.owner), due_at: t.due || null, status: t.status || 'todo' })),
@@ -337,14 +357,19 @@
       ? clone(demo.people).filter(p => p.active || isAdmin()).map(p => (isAdmin() ? p : { ...p, email: null })) : [];
     state.photoUrls = seesMembers() ? { ...demo.photos } : {};
     state.prefs = { ...DEFAULT_PREFS, ...(demo.prefs[state.userId] || {}) };
-    demo.documents ||= []; demo.services ||= []; demo.guide ||= [];
+    demo.documents ||= []; demo.services ||= []; demo.guide ||= []; demo.songs ||= []; demo.setlists ||= []; demo.moments ||= []; demo.moments_media ||= [];
+    state.songs = clone(demo.songs);
+    state.setlists = clone(demo.setlists.filter(x => state.events.some(e => e.id === x.event_id)));
+    state.moments = clone(demo.moments);
+    state.moments_media = demo.moments_media.map(({ data_url, ...m }) => ({ ...m }));
+    state.mediaUrls = Object.fromEntries(demo.moments_media.map(m => [m.id, m.data_url]));
     state.services = clone(demo.services.filter(x => state.events.some(e => e.id === x.event_id)));
     state.guide = clone(demo.guide);
     const teamDocs = can('manage_documents') || can('view_all_events');
     state.documents = clone(demo.documents.filter(d => teamDocs || d.audience === 'all'));
   }
 
-  const DEMO_TABLES = { fi_members: ['members', 'manage_members'], fi_events: ['events', 'manage_events'], follow_ups: ['followups', 'manage_followups'], tasks: ['tasks', 'manage_tasks'], fi_documents: ['documents', 'manage_documents'], event_services: ['services', 'manage_events'], fi_guide: ['guide', 'manage_documents'] };
+  const DEMO_TABLES = { fi_members: ['members', 'manage_members'], fi_events: ['events', 'manage_events'], follow_ups: ['followups', 'manage_followups'], tasks: ['tasks', 'manage_tasks'], fi_documents: ['documents', 'manage_documents'], event_services: ['services', 'manage_events'], fi_guide: ['guide', 'manage_documents'], fi_songs: ['songs', 'manage_worship'] };
   function denied() { return new Error('Action refusée : votre rôle ne permet pas cette modification.'); }
   function demoHasAdmin() {
     return demo.people.some(p => p.active && demo.roles.some(r => p.role_ids.includes(r.id) && r.permissions.includes('administrator')));
@@ -358,7 +383,18 @@
       const onlyStatus = Object.keys(row).every(k => k === 'id' || k === 'status');
       if (!t || t.assigned_to !== state.userId || !onlyStatus) throw denied();
     } else if (!can(perm)) throw denied();
-    if (row.id) { Object.assign(list.find(x => x.id === row.id), row); return row.id; }
+    if (row.id) {
+      const target = list.find(x => x.id === row.id);
+      const wasDone = target.status === 'done';
+      Object.assign(target, row);
+      if (table === 'tasks' && target.status === 'done' && !wasDone && target.recurrence) {
+        const next = parseDay(target.due_at || isoDate(new Date()));
+        if (target.recurrence === 'monthly') next.setMonth(next.getMonth() + 1); else next.setDate(next.getDate() + (target.recurrence === 'weekly' ? 7 : 14));
+        list.push({ ...target, id: `d${++demoSeq}`, status: 'todo', due_at: isoDate(next) });
+        target.recurrence = null;
+      }
+      return row.id;
+    }
     const id = `d${++demoSeq}`;
     list.push({ audience: table === 'fi_events' ? 'all' : undefined, ...row, id });
     return id;
@@ -387,11 +423,16 @@
       myRoles: sb.from('account_roles').select('role_id').eq('organization_id', org).eq('user_id', state.userId),
       events: sb.from('fi_events').select('id,title,starts_at,ends_at,location,notes,audience,kind,updated_at').eq('organization_id', org).gte('starts_at', since).order('starts_at'),
       parts: sb.from('event_participants').select('event_id,member_id').eq('organization_id', org),
-      tasks: sb.from('tasks').select('id,title,description,assigned_to,due_at,status').eq('organization_id', org).order('due_at', { ascending: true, nullsFirst: false }),
+      tasks: sb.from('tasks').select('id,title,description,assigned_to,due_at,status,recurrence').eq('organization_id', org).order('due_at', { ascending: true, nullsFirst: false }),
       me: sb.from('fi_members').select('id').eq('organization_id', org).eq('user_id', state.userId).maybeSingle(),
-      documents: sb.from('fi_documents').select('id,title,category,description,doc_date,audience,file_path,file_name,mime_type,size_bytes,created_at,event_id,body').eq('organization_id', org).order('doc_date', { ascending: false, nullsFirst: false }),
+      documents: sb.from('fi_documents').select('id,title,category,description,doc_date,audience,file_path,file_name,mime_type,size_bytes,created_at,event_id,cards').eq('organization_id', org).order('doc_date', { ascending: false, nullsFirst: false }),
       services: sb.from('event_services').select('id,event_id,service,label,assigned_to,assignee_name,status,note,responded_at').eq('organization_id', org),
       guide: sb.from('fi_guide').select('id,slug,title,body,position,updated_at').eq('organization_id', org).order('position'),
+      songs: sb.from('fi_songs').select('id,title,artist,song_key,themes,link,lyrics,notes').eq('organization_id', org).order('title'),
+      setlists: sb.from('event_songs').select('event_id,song_id,position').eq('organization_id', org),
+      moments: sb.from('fi_moments').select('id,title,description,moment_date,event_id,created_by').eq('organization_id', org).order('moment_date', { ascending: false }).limit(200),
+      moments_media: sb.from('fi_moment_media').select('id,moment_id,file_path,mime_type,size_bytes,created_by,created_at').eq('organization_id', org).order('created_at', { ascending: false }).limit(400),
+      devices: sb.from('push_subscriptions').select('id,endpoint,device_label,prefs').eq('organization_id', org).eq('user_id', state.userId),
       prefs: sb.from('notification_prefs').select('event_reminders,task_reminders,weekly_digest').eq('organization_id', org).eq('user_id', state.userId).maybeSingle(),
     };
     if (seesMembers()) reqs.members = sb.from('fi_members').select('id,display_name,status,availability,tutor_user_id,photo_path,user_id').eq('organization_id', org).order('display_name');
@@ -414,6 +455,15 @@
     next.documents = got.documents || [];
     next.services = got.services || [];
     next.guide = got.guide || [];
+    next.songs = got.songs || [];
+    next.setlists = got.setlists || [];
+    next.moments = got.moments || [];
+    next.moments_media = got.moments_media || [];
+    next.devices = got.devices || [];
+    if (next.moments_media.length) {
+      const { data } = await sb.storage.from('fi-moments').createSignedUrls(next.moments_media.slice(0, 200).map(m => m.file_path), 3600);
+      (data || []).forEach(d => { const m = next.moments_media.find(x => x.file_path === d.path); if (m && d.signedUrl) next.mediaUrls[m.id] = d.signedUrl; });
+    }
     next.people = (got.people || []).map(p => ({ ...p, role_ids: p.role_ids || [] }));
 
     if ((can('manage_attendance') || can('view_stats')) && next.events.length) {
@@ -491,7 +541,8 @@
           delete demo.photos[id];
           demo.people.forEach(p => { if (p.member_id === id) p.member_id = null; });
         }
-        if (table === 'fi_events') { demo.attendance = demo.attendance.filter(a => a.event_id !== id); delete demo.participants[id]; demo.services = demo.services.filter(x => x.event_id !== id); }
+        if (table === 'fi_events') { demo.attendance = demo.attendance.filter(a => a.event_id !== id); delete demo.participants[id]; demo.services = demo.services.filter(x => x.event_id !== id); demo.setlists = demo.setlists.filter(x => x.event_id !== id); }
+        if (table === 'fi_songs') demo.setlists = demo.setlists.filter(x => x.song_id !== id);
         return;
       }
       if (table === 'fi_members') await sb.storage.from('member-photos').remove([`${state.orgId}/${id}.jpg`]);
@@ -560,6 +611,57 @@
       if (!LIVE) { if (!can('manage_documents')) throw denied(); demo.guide = demo.guide.filter(g => g.slug !== slug); return; }
       check(await sb.from('fi_guide').delete().eq('organization_id', state.orgId).eq('slug', slug).select('id'), 'Suppression refusée.');
     },
+
+    async setSetlist(eventId, songIds) {
+      const rows = songIds.map((song_id, position) => ({ event_id: eventId, song_id, position }));
+      if (!LIVE) {
+        const e = eventById(eventId);
+        if (!e || !canEditSetlist(e)) throw denied();
+        demo.setlists = demo.setlists.filter(x => x.event_id !== eventId).concat(rows);
+        return;
+      }
+      check(await sb.from('event_songs').delete().eq('event_id', eventId).eq('organization_id', state.orgId));
+      if (rows.length) check(await sb.from('event_songs').insert(rows.map(r => ({ ...r, organization_id: state.orgId }))));
+    },
+    async saveMoment(row) {
+      if (!LIVE) {
+        if (row.id) { const m = demo.moments.find(x => x.id === row.id); if (!m || !canEditMoment(m)) throw denied(); Object.assign(m, row); return row.id; }
+        const id = `dmo${++demoSeq}`; demo.moments.push({ ...row, id, created_by: state.userId }); return id;
+      }
+      return api.save('fi_moments', row);
+    },
+    async addMedia(momentId, file) {
+      if (!LIVE) {
+        if (file.size > 3 * 1048576) throw new Error('Démonstration : 3 Mo maximum par fichier.');
+        demo.moments_media.push({ id: `dmm${++demoSeq}`, moment_id: momentId, mime_type: file.type, created_by: state.userId, data_url: await blobToDataUrl(file) });
+        return;
+      }
+      const id = crypto.randomUUID();
+      const ext = extOf(file.name) || (file.type.split('/')[1] || 'bin');
+      const path = `${state.orgId}/${momentId}/${id}.${ext.replace(/[^a-z0-9]/g, '')}`;
+      const { error } = await sb.storage.from('fi-moments').upload(path, file, { contentType: file.type });
+      if (error) throw /mime|type/i.test(error.message) ? new Error(`Format non accepté : ${file.name}`) : /size|large/i.test(error.message) ? new Error(`Fichier trop lourd : ${file.name}`) : error;
+      const res = await sb.from('fi_moment_media').insert({ id, organization_id: state.orgId, moment_id: momentId, file_path: path, mime_type: file.type, size_bytes: file.size });
+      if (res.error) { await sb.storage.from('fi-moments').remove([path]); throw res.error; }
+    },
+    async removeMedia(id) {
+      if (!LIVE) { demo.moments_media = demo.moments_media.filter(x => x.id !== id); return; }
+      const m = state.moments_media.find(x => x.id === id);
+      check(await sb.from('fi_moment_media').delete().eq('id', id).eq('organization_id', state.orgId).select('id'), 'Suppression refusée.');
+      if (m) await sb.storage.from('fi-moments').remove([m.file_path]);
+    },
+    async removeMoment(m) {
+      if (!LIVE) { demo.moments = demo.moments.filter(x => x.id !== m.id); demo.moments_media = demo.moments_media.filter(x => x.moment_id !== m.id); return; }
+      const paths = mediaOf(m.id).map(x => x.file_path);
+      check(await sb.from('fi_moments').delete().eq('id', m.id).eq('organization_id', state.orgId).select('id'), 'Suppression refusée.');
+      if (paths.length) await sb.storage.from('fi-moments').remove(paths);
+    },
+    async saveDevice(row) {
+      await sb.from('push_subscriptions').delete().eq('endpoint', row.endpoint).eq('user_id', state.userId);
+      check(await sb.from('push_subscriptions').insert({ ...row, organization_id: state.orgId }).select('id'));
+    },
+    async setDevicePrefs(id, prefs) { check(await sb.from('push_subscriptions').update({ prefs }).eq('id', id).eq('user_id', state.userId).select('id')); },
+    async removeDevice(id) { check(await sb.from('push_subscriptions').delete().eq('id', id).eq('user_id', state.userId)); },
 
     // Documents : la fiche d'abord (droits vérifiés par la base), puis le fichier dans le stockage privé.
     async saveDocument(row, file, prev = {}) {
@@ -949,8 +1051,10 @@
     members: { q: '', status: 'followed', tutor: '', sort: 'name' },
     attendance: { q: '' },
     followups: { q: '', status: 'open', owner: '', sort: 'due' },
-    calendar: { q: '', period: 'upcoming', audience: '', kind: '', sort: 'asc' },
-    services: { q: '', kind: '', service: '', state: '', period: 'upcoming' },
+    calendar: { q: '', period: 'upcoming', audience: '', kind: '', sort: 'asc', layout: 'list', cursor: '' },
+    services: { q: '', kind: '', service: '', state: '', period: 'upcoming', layout: 'list', cursor: '' },
+    songs: { q: '', theme: '', sort: 'title' },
+    moments: { q: '', year: '' },
     guide: { q: '' },
     tasks: { q: '', status: 'open', who: '', due: '', sort: 'due' },
     documents: { q: '', category: '', sort: 'date-desc' },
@@ -1156,10 +1260,14 @@
       && (!f.audience || e.audience === f.audience) && (!f.kind || kindOf(e) === f.kind) && matches(f.q, e.title, e.location, e.notes));
     list.sort((a, b) => (f.sort === 'desc' ? eventDate(b) - eventDate(a) : eventDate(a) - eventDate(b)));
     lastLists.calendar = list;
+    const gridMode = ui.calendar.layout && ui.calendar.layout !== 'list';
+    $('#calendarRows').hidden = gridMode;
+    $('#calendarGrid').hidden = !gridMode;
+    if (gridMode) $('#calendarGrid').innerHTML = calendarGrid('calendar', state.events.filter(e => (!f.audience || e.audience === f.audience) && (!f.kind || kindOf(e) === f.kind) && matches(f.q, e.title, e.location, e.notes)), 'calendar');
     countLabel('#calendarCount', list.length, state.events.length, 'date');
     $('#calendarRows').innerHTML = list.map(e =>
       `<div class="calendar-item ${eventDate(e) < t0 ? 'past' : ''}">${datebox(e)}<div><h3>${esc(e.title)}</h3><p>${esc(whenLabel(e))}${e.location ? ` · ${esc(e.location)}` : ''}</p>${e.notes ? `<p style="margin-top:6px">${esc(e.notes)}</p>` : ''}`
-      + `<div class="cal-tags">${kindTag(e)}${eventTag(e)}${audienceTag(e)}</div>${servicesBlock(e)}${docLinks(e)}`
+      + `<div class="cal-tags">${kindTag(e)}${eventTag(e)}${audienceTag(e)}</div>${servicesBlock(e)}<div class="doc-links">${setlistButton(e)}</div>${docLinks(e)}`
       + `${eventDate(e) >= t0 ? `<div class="cal-actions">${calButtons(e)}</div>` : ''}`
       + `<button class="row-btn" data-perm="manage_events" data-edit-event="${esc(e.id)}">Modifier</button>${eventDate(e) >= t0 ? `<button class="row-btn" data-perm="send_reminders" data-remind-event="${esc(e.id)}" title="Envoyer un rappel par e-mail aux personnes concernées">✉ Rappel</button>` : ''}</div></div>`).join('')
       || `<div class="panel empty">${state.events.length ? 'Aucune date ne correspond aux filtres.' : 'Aucune date pour le moment.'}</div>`;
@@ -1196,7 +1304,7 @@
         ? `<select class="status-select" data-task-status="${esc(t.id)}" aria-label="Avancement">${Object.entries(TASK_STATUS).map(([v, l]) => `<option value="${v}" ${v === t.status ? 'selected' : ''}>${l}</option>`).join('')}</select>`
         : `<span class="tag ${tag}">${esc(TASK_STATUS[t.status])}</span>`;
       return `<div class="task ${t.status === 'done' ? 'done' : ''}"><input type="checkbox" class="check" data-task-done="${esc(t.id)}" ${t.status === 'done' ? 'checked' : ''} ${editable ? '' : 'disabled'} aria-label="Marquer « ${esc(t.title)} » comme terminée">`
-        + `<div class="task-copy"><b>${esc(t.title)} ${dueBadge(t)}</b><small>${esc(personName(t.assigned_to))} · ${esc(dueLabel(t.due_at))}</small>${t.description ? `<small>${esc(t.description)}</small>` : ''}</div>`
+        + `<div class="task-copy"><b>${esc(t.title)} ${dueBadge(t)}${t.recurrence ? ` <span class="tag" title="Tâche récurrente">🔁 ${esc(RECURRENCES[t.recurrence])}</span>` : ''}</b><small>${esc(personName(t.assigned_to))} · ${esc(dueLabel(t.due_at))}</small>${t.description ? `<small>${esc(t.description)}</small>` : ''}</div>`
         + `<div class="task-actions">${control}<button class="row-btn" data-perm="manage_tasks" data-edit-task="${esc(t.id)}">Modifier</button></div></div>`;
     }).join('') || `<div class="empty">${state.tasks.length ? 'Aucune mission ne correspond aux filtres.' : can('manage_tasks') ? 'Aucune tâche pour le moment.' : 'Aucune mission attribuée pour le moment.'}</div>`;
   }
@@ -1241,7 +1349,7 @@
     $('#docRows').innerHTML = list.map(d => `<div class="doc-card"><div class="doc-icon" aria-hidden="true">${fileIcon(d)}</div><div class="doc-info"><b>${esc(d.title)}</b>`
       + `<small>${esc(DOC_CATEGORIES[d.category] || 'Autre')}${d.doc_date ? ` · ${esc(fmtLongDay(parseDay(d.doc_date)))}` : ''}${d.file_name ? ` · ${esc(d.file_name)}${d.size_bytes != null ? ` (${fmtSize(d.size_bytes)})` : ''}` : ''}</small>`
       + `${d.description ? `<p>${esc(d.description)}</p>` : ''}<div class="cal-tags"><span class="tag ${d.audience === 'all' ? 'aud-invite' : 'aud-team'}">${esc(DOC_AUDIENCES[d.audience] || '')}</span>${d.event_id && eventById(d.event_id) ? `<span class="tag">📅 ${esc(fmtDayMonth(eventDate(eventById(d.event_id))))} · ${esc(eventById(d.event_id).title)}</span>` : ''}</div></div>`
-      + `<div class="doc-actions">${d.body ? `<button class="row-btn ok" data-doc-open="${esc(d.id)}">📖 Lire</button>` : ''}${d.file_name ? `<button class="row-btn" data-doc-download="${esc(d.id)}">⇩ Télécharger</button>` : ''}<button class="row-btn" data-perm="manage_documents" data-edit-doc="${esc(d.id)}">Modifier</button></div></div>`).join('')
+      + `<div class="doc-actions">${d.cards?.length ? `<button class="row-btn ok" data-doc-cards="${esc(d.id)}">🗂 Fiches (${d.cards.length})</button>` : d.file_name && can('manage_documents') && /\.(docx|pdf)$/i.test(d.file_name) ? `<button class="row-btn" data-doc-makecards="${esc(d.id)}">✨ Créer les fiches</button>` : ''}${d.file_name ? `<button class="row-btn" data-doc-download="${esc(d.id)}">⇩ Télécharger</button>` : ''}<button class="row-btn" data-perm="manage_documents" data-edit-doc="${esc(d.id)}">Modifier</button></div></div>`).join('')
       || `<div class="empty">${state.documents.length ? 'Aucun document ne correspond aux filtres.' : 'Aucun document pour le moment.'}</div>`;
   }
 
@@ -1251,24 +1359,29 @@
       submitLabel: d.id ? 'Enregistrer' : 'Importer',
       fields: [
         { name: 'file', label: d.file_name ? `Fichier (actuel : ${d.file_name})` : 'Fichier', type: 'file', accept: DOC_ACCEPT,
-          hint: `PDF, Word, Excel, PowerPoint, texte ou image — ${LIVE ? '10' : '2'} Mo maximum.${d.id ? ' Laisser vide pour garder le fichier actuel.' : ' Ou rédigez le texte plus bas.'}` },
+          hint: `Word (.docx) ou PDF de préférence : une synthèse en fiches est créée automatiquement. Aussi : Excel, PowerPoint, image — ${LIVE ? '10' : '2'} Mo max.${d.id ? ' Laisser vide pour garder le fichier actuel.' : ''}` },
         { name: 'title', label: 'Titre', value: d.title, required: true, maxlength: 120, placeholder: 'Ex. Compte rendu — réunion du 29 novembre' },
         { name: 'category', label: 'Catégorie', type: 'select', value: d.category || 'compte_rendu', options: Object.entries(DOC_CATEGORIES) },
         { name: 'doc_date', label: 'Date du document', type: 'date', value: d.doc_date || isoDate(new Date()) },
         { name: 'event_id', label: 'Date du planning concernée', type: 'select', value: d.event_id || '',
           options: [['', 'Aucune'], ...[...state.events].sort((a, b) => eventDate(b) - eventDate(a)).map(e => [e.id, `${fmtLongDay(eventDate(e))} — ${e.title}`])],
           hint: 'Le document apparaît alors directement sur cette date, dans le planning.' },
-        { name: 'body', label: 'Texte (compte rendu rédigé ici)', type: 'textarea', rows: 10, value: d.body, maxlength: 50000,
-          hint: 'Facultatif si vous importez un fichier. Listes : « - » ou « 1. » en début de ligne ; gras : **mot**.' },
         { name: 'audience', label: 'Visible par', type: 'select', value: d.audience || 'team', options: [['team', 'L’équipe (responsables et adjoints)'], ['all', 'Tout le monde (membres compris)']] },
         { name: 'description', label: 'Résumé', type: 'textarea', value: d.description, maxlength: 200 },
       ],
       onSubmit: async v => {
         const file = v.file && v.file.size ? v.file : null;
-        if (!d.id && !file && !v.body) throw new Error('Importez un fichier ou rédigez le texte du compte rendu.');
+        if (!d.id && !file) throw new Error('Choisissez le fichier du compte rendu (Word ou PDF).');
+        let analysis = {};
+        if (file) {
+          $('#modalError').textContent = 'Lecture du document et création des fiches…';
+          try { analysis = await analyseDocument(file, v.title); } catch (err) { analysis = {}; toast(`Fiches non créées : ${err.message}`); }
+        }
         if (file && file.size > (LIVE ? 10 : 2) * 1048576) throw new Error(`Fichier trop lourd (${LIVE ? 10 : 2} Mo maximum).`);
-        await api.saveDocument({ id: d.id, title: v.title, category: v.category, doc_date: nn(v.doc_date), audience: v.audience, description: nn(v.description), event_id: nn(v.event_id), body: nn(v.body) }, file, d);
-        toast(d.id ? 'Document mis à jour.' : 'Document importé.');
+        const docId = await api.saveDocument({ id: d.id, title: v.title, category: v.category, doc_date: nn(v.doc_date), audience: v.audience, description: nn(v.description), event_id: nn(v.event_id), ...(analysis.cards ? { body: analysis.body, cards: analysis.cards } : {}) }, file, d);
+        if (!d.id && docId) api.notify({ kind: 'document', document_id: docId }).catch(() => {});
+        if (!d.id && analysis.cards?.length) toast(`Document importé : ${analysis.cards.length} fiches créées.`);
+        if (!analysis.cards?.length) toast(d.id ? 'Document mis à jour.' : 'Document importé.');
       },
       onDelete: d.id ? () => api.remove('fi_documents', d.id) : null,
     });
@@ -1354,6 +1467,10 @@
     const groups = evs.map(e => ({ e, list: servicesOf(e.id).filter(keep) }))
       .filter(g => g.list.length || (!f.service && !f.state && can('manage_events') && eventDate(g.e) >= t0));
     lastLists.services = groups.flatMap(g => g.list.map(s => ({ s, e: g.e })));
+    const gridMode = f.layout && f.layout !== 'list';
+    $('#serviceRows').hidden = gridMode;
+    $('#servicesGrid').hidden = !gridMode;
+    if (gridMode) $('#servicesGrid').innerHTML = calendarGrid('services', state.events.filter(e => (!f.kind || kindOf(e) === f.kind) && servicesOf(e.id).some(keep)), 'services');
     const total = state.services.length;
     countLabel('#servicesCount', lastLists.services.length, total, 'service');
     $('#serviceRows').innerHTML = groups.map(({ e, list }) => `<div class="svc-event">${datebox(e)}<div class="svc-event-body"><div class="svc-event-head"><b>${esc(e.title)}</b>${kindTag(e)}<small>${esc(whenLabel(e))}${e.location ? ` · ${esc(e.location)}` : ''}</small></div>`
@@ -1378,8 +1495,9 @@
         { name: 'note', label: 'Consigne', value: s.note, maxlength: 200, placeholder: 'Ex. thème, verset, sujet de prière…' },
       ],
       onSubmit: async d => {
-        await api.saveService({ id: s.id, event_id: e.id, service: d.service, label: nn(d.label), assigned_to: nn(d.assigned_to),
+        const svcId = await api.saveService({ id: s.id, event_id: e.id, service: d.service, label: nn(d.label), assigned_to: nn(d.assigned_to),
           assignee_name: d.assigned_to ? null : nn(d.assignee_name), status: d.status, note: nn(d.note) });
+        if (d.assigned_to && d.assigned_to !== state.userId && d.assigned_to !== s.assigned_to) api.notify({ kind: 'service_new', service_ids: [svcId] }).catch(() => {});
         toast(d.assigned_to && d.assigned_to !== state.userId ? 'Service programmé : la personne doit maintenant confirmer.' : 'Service enregistré.');
       },
       onDelete: s.id ? () => api.remove('event_services', s.id) : null,
@@ -1482,6 +1600,10 @@
 
   // ───────────────────────── Comptes rendus : lecture et export ─────────────────────────
   function openDocument(d) {
+    if (d.cards?.length) {
+      openDeck(d.title, d.cards, `<div class="sub-actions" style="margin-top:12px">${d.file_name ? `<button type="button" class="row-btn" data-doc-download="${esc(d.id)}">⇩ Document original (${esc(d.file_name)})</button>` : ''}</div>`);
+      return;
+    }
     if (!d.body) { api.downloadDocument(d).catch(err => toast(friendlyError(err))); return; }
     const ev = d.event_id && eventById(d.event_id);
     openForm({
@@ -1503,6 +1625,478 @@
     a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ───────────────────────── Fiches (flash cards) ─────────────────────────
+  // Une pile de fiches : recto (question / titre) → verso (réponse / contenu). Clic ou Espace pour retourner, ← → pour naviguer.
+  const CARD_KIND = { bref: '✨ En bref', section: '📌 Point clé', actions: '✅ À faire', dates: '📅 Dates', verset: '📖 Verset', guide: '📖 Guide', question: '❓ Question' };
+  let deck = null;
+  function deckHtml() {
+    const c = deck.cards[deck.i];
+    return `<div class="deck" id="deck"><div class="deck-progress"><span>${deck.i + 1} / ${deck.cards.length}</span><i style="width:${((deck.i + 1) / deck.cards.length) * 100}%"></i></div>`
+      + `<button type="button" class="flashcard ${deck.flipped ? 'flipped' : ''}" data-deck-flip aria-label="Retourner la fiche">`
+      + `<span class="fc-face fc-front"><small>${esc(CARD_KIND[c.t] || 'Fiche')}</small><b>${esc(c.q)}</b><em>Touchez pour voir la réponse</em></span>`
+      + `<span class="fc-face fc-back"><small>${esc(c.q)}</small><span class="rich">${richText(c.a)}</span></span></button>`
+      + `<div class="deck-nav"><button type="button" class="row-btn" data-deck-prev ${deck.i === 0 ? 'disabled' : ''}>← Précédente</button>`
+      + `<button type="button" class="row-btn" data-deck-shuffle title="Mélanger">🔀</button>`
+      + `<button type="button" class="row-btn ok" data-deck-next ${deck.i === deck.cards.length - 1 ? 'disabled' : ''}>Suivante →</button></div></div>`;
+  }
+  function openDeck(title, cards, extraHtml = '') {
+    if (!cards?.length) { toast('Aucune fiche pour le moment.'); return; }
+    deck = { cards: cards.slice(), i: 0, flipped: false };
+    openForm({ title, submitLabel: 'Fermer', fields: [{ type: 'html', name: 'deck', html: `<div id="deckHost">${deckHtml()}</div>${extraHtml}` }], onSubmit: async () => {} });
+  }
+  const redrawDeck = () => { const host = $('#deckHost'); if (host && deck) host.innerHTML = deckHtml(); };
+  function deckMove(step) {
+    if (!deck) return;
+    deck.i = Math.min(deck.cards.length - 1, Math.max(0, deck.i + step)); deck.flipped = false; redrawDeck();
+  }
+  document.addEventListener('keydown', e => {
+    if (!deck || !$('#deckHost') || !$('#modal').open || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); deckMove(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); deckMove(-1); }
+    else if (e.key === ' ') { e.preventDefault(); deck.flipped = !deck.flipped; redrawDeck(); }
+  });
+  let touchX = null;
+  document.addEventListener('touchstart', e => { if (e.target.closest?.('#deck')) touchX = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX; touchX = null;
+    if (Math.abs(dx) > 60) deckMove(dx < 0 ? 1 : -1);
+  }, { passive: true });
+
+  // ───── Lecture des comptes rendus (Word .docx, PDF) et synthèse en fiches ─────
+  const SRI = {
+    'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js': 'sha384-nFoSjZIoH3CCp8W639jJyQkuPHinJ2NHe7on1xvlUA7SuGfJAfvMldrsoAVm6ECz',
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js': 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e',
+  };
+  const loadScript = src => new Promise((resolve, reject) => {
+    if ([...document.scripts].some(s => s.src === src)) { resolve(); return; }
+    const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous'; s.referrerPolicy = 'no-referrer'; if (SRI[src]) s.integrity = SRI[src]; s.onload = resolve; s.onerror = () => reject(new Error('Lecteur de document indisponible (connexion Internet requise).'));
+    document.head.appendChild(s);
+  });
+  const MAMMOTH = 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
+  const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  // Renvoie des « blocs » : { h: niveau de titre (0 = texte), text, li: élément de liste }.
+  async function extractBlocks(file) {
+    const ext = extOf(file.name);
+    if (ext === 'docx') {
+      await loadScript(MAMMOTH);
+      const { value } = await window.mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+      const doc = new DOMParser().parseFromString(value, 'text/html');
+      return [...doc.body.querySelectorAll('h1,h2,h3,h4,p,li')].filter(n => !(n.tagName === 'P' && n.closest('li'))).map(n => {
+        const text = n.textContent.replace(/\s+/g, ' ').trim();
+        const strongOnly = n.tagName === 'P' && n.children.length === 1 && /^(STRONG|B)$/.test(n.firstElementChild.tagName) && n.firstElementChild.textContent.trim() === text;
+        return { h: /^H\d$/.test(n.tagName) ? Number(n.tagName[1]) : strongOnly ? 3 : 0, li: n.tagName === 'LI', text };
+      }).filter(b => b.text);
+    }
+    if (ext === 'pdf') {
+      await loadScript(PDFJS);
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+      const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+      const lines = [];
+      for (let p = 1; p <= Math.min(pdf.numPages, 40); p++) {
+        const content = await (await pdf.getPage(p)).getTextContent();
+        let line = ''; let lastY = null;
+        content.items.forEach(it => {
+          const y = Math.round(it.transform[5]);
+          if (lastY !== null && Math.abs(y - lastY) > 2) { lines.push(line); line = ''; }
+          line += it.str; lastY = y;
+        });
+        lines.push(line);
+      }
+      return lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).map(text => {
+        const bullet = /^([-•●▪◦*]|\d+[.)])\s+/.test(text);
+        const heading = !bullet && text.length <= 70 && !/[.;,]$/.test(text) && (/:$/.test(text) || text === text.toUpperCase() || /^([IVX]+|\d+)[.)-]\s/.test(text));
+        return { h: heading ? 2 : 0, li: bullet, text: text.replace(/^([-•●▪◦*]|\d+[.)])\s+/, '') };
+      });
+    }
+    if (ext === 'txt' || ext === 'md') return (await file.text()).split(/\r?\n/).map(t => t.trim()).filter(Boolean).map(t => ({ h: /^#+\s/.test(t) ? 2 : 0, li: /^[-*]\s/.test(t), text: t.replace(/^(#+|[-*])\s+/, '') }));
+    return null;
+  }
+
+  const MONTHS_RE = 'janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre';
+  const DATE_RE = new RegExp(`\\b(\\d{1,2}[/.]\\d{1,2}([/.]\\d{2,4})?|\\d{1,2}(er)? (${MONTHS_RE})|(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)( \\d{1,2})?|\\d{1,2} ?h ?\\d{0,2})\\b`, 'i');
+  const ACTION_RE = /\b(à faire|a faire|action|envoyer|appeler|prévoir|prevoir|préparer|preparer|confirmer|organiser|contacter|rappeler|relancer|inviter|partager|mettre en place|lancer|revoir|planifier|réserver|reserver|acheter|il faut|doit|devra)\b/i;
+  const VERSE_RE = /\b([1-3] ?)?(Gn|Ex|Lv|Nb|Dt|Jos|Jg|Rt|Sam|Rois|Ch|Esd|Né|Est|Jb|Ps|Pr|Ec|Ct|Es|Is|Jr|Lm|Ez|Dn|Os|Jl|Am|Ab|Jon|Mi|Na|Ha|So|Ag|Za|Ml|Mt|Mc|Lc|Jn|Ac|Rm|Co|Ga|Ep|Ph|Col|Th|Tm|Tt|Phm|Hé|He|Jc|Pi|Jude|Ap|[A-ZÉ][a-zéèû]+) ?\d{1,3}[:,.] ?\d{1,3}(-\d{1,3})?/;
+  const clip = (s, n = 180) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : s);
+
+  function makeCards(blocks, title) {
+    const cards = [];
+    const sections = []; let cur = { title: null, items: [] };
+    blocks.forEach(b => {
+      if (b.h && b.text.length <= 90) { if (cur.title || cur.items.length) sections.push(cur); cur = { title: b.text.replace(/:$/, ''), items: [] }; }
+      else cur.items.push(b.text);
+    });
+    if (cur.title || cur.items.length) sections.push(cur);
+    const all = blocks.filter(b => !b.h).map(b => b.text);
+    // En bref : les grands titres, ou les premières phrases.
+    const heads = sections.map(s => s.title).filter(Boolean);
+    cards.push({ t: 'bref', q: title || 'Ce qu’il faut retenir', a: heads.length >= 2 ? heads.slice(0, 8).map(h => `- ${h}`).join('\n') : all.slice(0, 3).map(t => `- ${clip(t)}`).join('\n') });
+    // Une fiche par partie.
+    sections.filter(s => s.title && s.items.length).slice(0, 30).forEach(s => {
+      cards.push({ t: 'section', q: s.title, a: s.items.slice(0, 6).map(t => `- ${clip(t)}`).join('\n') + (s.items.length > 6 ? `\n- … (${s.items.length - 6} autre${s.items.length > 7 ? 's' : ''} point${s.items.length > 7 ? 's' : ''})` : '') });
+    });
+    if (!sections.some(s => s.title)) {
+      for (let i = 0; i < Math.min(all.length, 24); i += 4) cards.push({ t: 'section', q: `Points ${i / 4 + 1}`, a: all.slice(i, i + 4).map(t => `- ${clip(t)}`).join('\n') });
+    }
+    const uniq = list => [...new Set(list)];
+    const actions = uniq(all.filter(t => ACTION_RE.test(t))).slice(0, 12);
+    for (let i = 0; i < actions.length; i += 6) cards.push({ t: 'actions', q: actions.length > 6 ? `Actions à mener (${i / 6 + 1})` : 'Actions à mener', a: actions.slice(i, i + 6).map(t => `- ${clip(t, 160)}`).join('\n') });
+    const dated = uniq(all.filter(t => DATE_RE.test(t))).slice(0, 8);
+    if (dated.length) cards.push({ t: 'dates', q: 'Dates et horaires à retenir', a: dated.map(t => `- ${clip(t, 140)}`).join('\n') });
+    const verses = uniq(all.map(t => (t.match(VERSE_RE) || [])[0]).filter(Boolean)).slice(0, 6);
+    if (verses.length) cards.push({ t: 'verset', q: 'Versets cités', a: verses.map(v => `- ${v}`).join('\n') });
+    return cards.slice(0, 60);
+  }
+
+  async function analyseDocument(file, title) {
+    const blocks = await extractBlocks(file);
+    if (!blocks) return { body: null, cards: [] };
+    if (!blocks.length) throw new Error('Aucun texte trouvé dans ce fichier (PDF scanné en image ?).');
+    return { body: blocks.map(b => (b.li ? `- ${b.text}` : b.text)).join('\n').slice(0, 50000), cards: makeCards(blocks, title) };
+  }
+
+  // ───── Guide en fiches ─────
+  function guideCards(pages = guidePages()) {
+    const cards = [];
+    pages.forEach(p => {
+      const lines = String(p.body || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+      const items = lines.filter(t => /^([-•]|\d+[.)])\s+/.test(t)).map(t => t.replace(/^([-•]|\d+[.)])\s+/, ''));
+      const intro = lines.filter(t => !/^([-•]|\d+[.)])\s+/.test(t) && !/^\*\*.*\*\*$/.test(t));
+      cards.push({ t: 'guide', q: p.title, a: (intro[0] || items.slice(0, 4).map(i => `- ${i}`).join('\n') || '').slice(0, 600) });
+      if (items.length > 1) {
+        for (let i = 0; i < items.length; i += 4) cards.push({ t: 'question', q: `${p.title}${items.length > 4 ? ` (${i / 4 + 1})` : ''} : les points clés ?`, a: items.slice(i, i + 4).map(x => `- ${x}`).join('\n') });
+      }
+    });
+    return cards;
+  }
+
+  // ───────────────────────── Répertoire de chants ─────────────────────────
+  const songThemes = () => [...new Set(state.songs.flatMap(s => s.themes || []))].sort(byText);
+  const setlistOf = eventId => state.setlists.filter(x => x.event_id === eventId).sort((a, b) => a.position - b.position)
+    .map(x => state.songs.find(s => s.id === x.song_id)).filter(Boolean);
+  const canEditSetlist = e => can('manage_worship') || state.services.some(s => s.event_id === e.id && s.assigned_to === state.userId
+    && ['louange', 'conduite_fi'].includes(s.service) && s.status !== 'declined');
+  const safeLink = u => (/^https:\/\//i.test(u || '') ? u : null);
+
+  function renderSongs() {
+    const f = ui.songs;
+    const sel = $('[data-ui="songs.theme"]');
+    if (sel) sel.innerHTML = [['', 'Tous les thèmes'], ...songThemes().map(t => [t, t])].map(([v, l]) => `<option value="${esc(v)}" ${v === f.theme ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    const used = id => state.setlists.filter(x => x.song_id === id).length;
+    const list = state.songs.filter(s => matches(f.q, s.title, s.artist, s.lyrics, (s.themes || []).join(' ')) && (!f.theme || (s.themes || []).includes(f.theme)));
+    list.sort(f.sort === 'used' ? (a, b) => used(b.id) - used(a.id) || byText(a.title, b.title) : (a, b) => byText(a.title, b.title));
+    countLabel('#songsCount', list.length, state.songs.length, 'chant');
+    $('#songRows').innerHTML = list.map(s => `<div class="song-card"><div class="song-icon" aria-hidden="true">🎵</div><div class="doc-info"><b>${esc(s.title)}</b>`
+      + `<small>${[s.artist, s.song_key ? `Tonalité ${s.song_key}` : '', used(s.id) ? `chanté ${used(s.id)} fois` : ''].filter(Boolean).map(esc).join(' · ')}</small>`
+      + `<div class="cal-tags">${(s.themes || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div>`
+      + `<div class="doc-actions">${s.lyrics ? `<button class="row-btn ok" data-song-lyrics="${esc(s.id)}">📖 Paroles</button>` : ''}${safeLink(s.link) ? `<a class="row-btn" href="${esc(safeLink(s.link))}" target="_blank" rel="noopener noreferrer">▶ Écouter</a>` : ''}`
+      + `<button class="row-btn" data-perm="manage_worship" data-edit-song="${esc(s.id)}">Modifier</button></div></div>`).join('')
+      || `<div class="empty">${state.songs.length ? 'Aucun chant ne correspond.' : 'Le répertoire est vide : ajoutez les chants que la FI aime chanter.'}</div>`;
+  }
+
+  function songForm(s = {}) {
+    openForm({
+      title: s.id ? 'Modifier le chant' : 'Ajouter un chant',
+      fields: [
+        { name: 'title', label: 'Titre', value: s.title, required: true, maxlength: 120 },
+        { name: 'artist', label: 'Auteur / interprète', value: s.artist, maxlength: 120 },
+        { name: 'song_key', label: 'Tonalité', value: s.song_key, maxlength: 12, placeholder: 'Ex. Ré, Mi♭' },
+        { name: 'themes', label: 'Thèmes (séparés par des virgules)', value: (s.themes || []).join(', '), maxlength: 200, placeholder: 'adoration, louange, prière, grâce…', list: 'dlThemes' },
+        { name: 'link', label: 'Lien d’écoute (YouTube, Spotify…)', type: 'url', value: s.link, maxlength: 500, placeholder: 'https://' },
+        { name: 'lyrics', label: 'Paroles', type: 'textarea', rows: 10, value: s.lyrics, maxlength: 20000, hint: 'Pour un usage interne à la FI. Laissez une ligne vide entre les couplets.' },
+        { name: 'notes', label: 'Note pour la conduite', value: s.notes, maxlength: 500, placeholder: 'Ex. reprendre le refrain deux fois' },
+      ],
+      onSubmit: d => {
+        if (d.link && !safeLink(d.link)) throw new Error('Le lien doit commencer par https://');
+        const themes = [...new Set(String(d.themes || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean))].slice(0, 10);
+        return api.save('fi_songs', { id: s.id, title: d.title, artist: nn(d.artist), song_key: nn(d.song_key), themes, link: nn(d.link), lyrics: nn(d.lyrics), notes: nn(d.notes) });
+      },
+      onDelete: s.id ? () => api.remove('fi_songs', s.id) : null,
+    });
+  }
+
+  function lyricsHtml(songs) {
+    return songs.map(s => `<article class="lyrics"><h3>${esc(s.title)}</h3><small>${[s.artist, s.song_key ? `Tonalité ${s.song_key}` : ''].filter(Boolean).map(esc).join(' · ')}</small>`
+      + `${s.notes ? `<p class="lyrics-note">${esc(s.notes)}</p>` : ''}<div class="lyrics-text">${esc(s.lyrics || 'Paroles non renseignées.')}</div></article>`).join('');
+  }
+  function openLyrics(title, songs, editEventId = null) {
+    openForm({ title, submitLabel: 'Fermer', fields: [{ type: 'html', name: 'lyrics', html: `<div class="lyrics-box">${lyricsHtml(songs)}</div><div class="sub-actions"><button type="button" class="row-btn" data-lyrics-full>⛶ Plein écran (projection)</button>${editEventId ? `<button type="button" class="row-btn" data-setlist-edit="${esc(editEventId)}">✎ Modifier la liste</button>` : ''}</div>` }], onSubmit: async () => {} });
+  }
+
+  function setlistForm(e) {
+    const current = setlistOf(e.id).map(s => s.id);
+    openForm({
+      title: `Chants — ${e.title}`,
+      fields: [
+        { type: 'html', name: 'info', html: `<p class="sub" style="margin:0">${esc(whenLabel(e))} · l’ordre suit l’ordre des cases cochées dans la liste.</p>` },
+        { name: 'songs', label: 'Chants de cette date', type: 'checklist', compact: true, value: current,
+          options: [...state.songs].sort((a, b) => byText(a.title, b.title)).map(s => ({ value: s.id, label: s.title, desc: [s.artist, s.song_key].filter(Boolean).join(' · ') })) },
+      ],
+      onSubmit: d => api.setSetlist(e.id, [...current.filter(id => d.songs.includes(id)), ...d.songs.filter(id => !current.includes(id))]),
+    });
+  }
+
+  const setlistButton = e => {
+    const n = setlistOf(e.id).length;
+    if (!n && !canEditSetlist(e)) return '';
+    return `<button class="row-btn" data-setlist="${esc(e.id)}">🎵 Chants${n ? ` (${n})` : ''}</button>`;
+  };
+
+  // ───────────────────────── Souvenirs (photos, vidéos) ─────────────────────────
+  const mediaOf = id => state.moments_media.filter(m => m.moment_id === id);
+  const canEditMoment = m => m.created_by === state.userId || can('manage_moments');
+  function renderMoments() {
+    const f = ui.moments;
+    const list = state.moments.filter(m => matches(f.q, m.title, m.description) && (!f.year || String(m.moment_date).startsWith(f.year)))
+      .sort((a, b) => String(b.moment_date).localeCompare(String(a.moment_date)));
+    const years = [...new Set(state.moments.map(m => String(m.moment_date).slice(0, 4)))].sort().reverse();
+    const sel = $('[data-ui="moments.year"]');
+    if (sel) sel.innerHTML = [['', 'Toutes les années'], ...years.map(y => [y, y])].map(([v, l]) => `<option value="${v}" ${v === f.year ? 'selected' : ''}>${l}</option>`).join('');
+    countLabel('#momentsCount', list.length, state.moments.length, 'souvenir');
+    $('#momentRows').innerHTML = list.map(m => {
+      const media = mediaOf(m.id);
+      const cover = media.find(x => x.mime_type.startsWith('image/') && state.mediaUrls[x.id]) || media.find(x => state.mediaUrls[x.id]);
+      const coverHtml = cover ? (cover.mime_type.startsWith('image/') ? `<img src="${esc(state.mediaUrls[cover.id])}" alt="" loading="lazy">` : `<video src="${esc(state.mediaUrls[cover.id])}" muted preload="metadata"></video>`) : '<span>📷</span>';
+      return `<button class="moment-card" data-moment-open="${esc(m.id)}"><span class="moment-cover">${coverHtml}${media.length > 1 ? `<em>+${media.length - 1}</em>` : ''}</span>`
+        + `<span class="moment-info"><b>${esc(m.title)}</b><small>${esc(fmtLongDay(parseDay(m.moment_date)))}${media.length ? ` · ${media.length} média${media.length > 1 ? 's' : ''}` : ''}</small></span></button>`;
+    }).join('') || `<div class="panel empty">${state.moments.length ? 'Aucun souvenir ne correspond.' : 'Aucun souvenir pour le moment : partagez les photos de vos rencontres et sorties !'}</div>`;
+  }
+
+  function openMoment(m) {
+    const media = mediaOf(m.id);
+    const ev = m.event_id && eventById(m.event_id);
+    const mediaHtml = media.map(x => {
+      const url = state.mediaUrls[x.id];
+      const el = !url ? '<span class="media-missing">…</span>' : x.mime_type.startsWith('video/') ? `<video src="${esc(url)}" controls preload="metadata" playsinline></video>` : `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="" loading="lazy"></a>`;
+      return `<figure class="media">${el}${x.created_by === state.userId || can('manage_moments') ? `<button type="button" class="icon-btn" data-media-remove="${esc(x.id)}" aria-label="Retirer ce média">✕</button>` : ''}</figure>`;
+    }).join('');
+    openForm({
+      title: m.title,
+      submitLabel: 'Fermer',
+      fields: [{ type: 'html', name: 'moment', html: `<p class="sub" style="margin:0 0 10px">${esc(fmtLongDay(parseDay(m.moment_date)))}${ev ? ` · 📅 ${esc(ev.title)}` : ''}</p>`
+        + `${m.description ? `<p style="margin:0 0 12px;line-height:1.6">${esc(m.description)}</p>` : ''}<div class="media-grid">${mediaHtml || '<p class="sub">Aucun média.</p>'}</div>`
+        + `${canEditMoment(m) ? `<div class="sub-actions" style="margin-top:12px"><button type="button" class="row-btn" data-moment-edit="${esc(m.id)}">＋ Ajouter des photos / modifier</button></div>` : ''}` }],
+      onSubmit: async () => {},
+      onDelete: canEditMoment(m) ? () => api.removeMoment(m) : null,
+      deleteLabel: 'Supprimer le souvenir',
+    });
+    $('#modal').dataset.momentId = m.id;
+  }
+
+  // Photos : redimensionnées (1920 px) et ré-encodées en JPEG → plus légères, métadonnées (GPS…) retirées.
+  async function shrinkImage(file) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Image illisible.')); i.src = url; });
+      const scale = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+      return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  function momentForm(m = {}) {
+    openForm({
+      title: m.id ? 'Modifier le souvenir' : 'Partager un souvenir',
+      submitLabel: m.id ? 'Enregistrer' : 'Partager',
+      fields: [
+        { name: 'title', label: 'Titre', value: m.title, required: true, maxlength: 120, placeholder: 'Ex. Sortie bowling, Soirée louange…' },
+        { name: 'moment_date', label: 'Date', type: 'date', value: m.moment_date || isoDate(new Date()), required: true },
+        { name: 'event_id', label: 'Date du planning (facultatif)', type: 'select', value: m.event_id || '',
+          options: [['', 'Aucune'], ...[...state.events].filter(e => eventDate(e) <= new Date()).sort((a, b) => eventDate(b) - eventDate(a)).slice(0, 40).map(e => [e.id, `${fmtLongDay(eventDate(e))} — ${e.title}`])] },
+        { name: 'description', label: 'Quelques mots', type: 'textarea', value: m.description, maxlength: 1000 },
+        { name: 'files', label: m.id ? 'Ajouter des photos ou vidéos' : 'Photos et vidéos', type: 'file', multiple: true, accept: 'image/*,video/mp4,video/quicktime,video/webm',
+          hint: 'Photos allégées automatiquement · vidéos jusqu’à 50 Mo. Uniquement des images où chacun est d’accord pour apparaître.' },
+      ],
+      onSubmit: async d => {
+        const files = (d.files || []).filter(f => f && f.size);
+        const big = files.find(f => f.type.startsWith('video/') && f.size > 50 * 1048576);
+        if (big) throw new Error(`« ${big.name} » dépasse 50 Mo : raccourcissez la vidéo ou partagez un extrait.`);
+        const id = await api.saveMoment({ id: m.id, title: d.title, moment_date: d.moment_date, event_id: nn(d.event_id), description: nn(d.description) });
+        let i = 0;
+        for (const f of files) {
+          $('#modalError').textContent = `Envoi ${++i} / ${files.length}…`;
+          await api.addMedia(id, f.type.startsWith('image/') ? await shrinkImage(f) : f);
+        }
+        if (!m.id) api.notify({ kind: 'moment', moment_id: id }).catch(() => {});
+        toast(files.length ? `Souvenir partagé avec ${files.length} média${files.length > 1 ? 's' : ''} 🙌` : 'Souvenir enregistré.');
+      },
+      onDelete: m.id && canEditMoment(m) ? () => api.removeMoment(m) : null,
+    });
+  }
+
+  // ───────────────────────── Vues semaine / mois ─────────────────────────
+  const startOfWeek = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const sameDay = (a, b) => isoDate(a) === isoDate(b);
+  function eventChip(e, mode) {
+    const [, icon] = EVENT_KINDS[kindOf(e)] || EVENT_KINDS.autre;
+    const svc = servicesOf(e.id);
+    const mine = svc.some(s => s.assigned_to === state.userId && s.status !== 'declined');
+    const open = svc.filter(s => !serviceWho(s)).length;
+    const pending = svc.filter(s => s.assigned_to && s.status === 'pending').length;
+    const detail = mode === 'services' && svc.length
+      ? `<span class="chip-svc">${svc.map(s => `${esc(serviceLabel(s).replace(/^Conduite (de la |du )?/, ''))} : ${esc(serviceWho(s) || '?')}${s.assigned_to && s.status === 'confirmed' ? ' ✓' : s.status === 'declined' ? ' ✕' : ''}`).join('<br>')}</span>` : '';
+    return `<button class="cal-chip kind-${kindOf(e)} ${mine ? 'mine' : ''}" data-event-open="${esc(e.id)}" title="${esc(e.title)}">`
+      + `<span class="chip-head">${icon} ${fmtTime(eventDate(e))} ${esc(e.title)}</span>${detail}`
+      + `${mode === 'services' && (open || pending) ? `<span class="chip-flags">${open ? `<i class="f-open">${open} à pourvoir</i>` : ''}${pending ? `<i class="f-pending">${pending} à confirmer</i>` : ''}</span>` : ''}</button>`;
+  }
+
+  function calendarGrid(view, events, mode) {
+    const f = ui[view];
+    const cursor = f.cursor ? parseDay(f.cursor) : new Date();
+    const today = new Date();
+    let days; let label;
+    if (f.layout === 'week') {
+      const s = startOfWeek(cursor);
+      days = [...Array(7)].map((_, i) => { const d = new Date(s); d.setDate(s.getDate() + i); return d; });
+      label = `Semaine du ${fmtLongDay(days[0])} au ${fmtLongDay(days[6])}`;
+    } else {
+      const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+      const s = startOfWeek(first);
+      const weeks = Math.ceil((((first.getDay() + 6) % 7) + new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate()) / 7);
+      days = [...Array(weeks * 7)].map((_, i) => { const d = new Date(s); d.setDate(s.getDate() + i); return d; });
+      label = cap(first.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }));
+    }
+    const head = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map(d => `<div class="cg-head">${d}</div>`).join('');
+    const cells = days.map(d => {
+      const evs = events.filter(e => sameDay(eventDate(e), d)).sort((a, b) => eventDate(a) - eventDate(b));
+      const outside = f.layout !== 'week' && d.getMonth() !== cursor.getMonth();
+      return `<div class="cg-cell ${outside ? 'outside' : ''} ${sameDay(d, today) ? 'today' : ''}"><span class="cg-day">${f.layout === 'week' ? `${cap(d.toLocaleDateString('fr-FR', { weekday: 'short' }))} ` : ''}${d.getDate()}</span>${evs.map(e => eventChip(e, mode)).join('')}</div>`;
+    }).join('');
+    return `<div class="cg-bar"><button class="row-btn" data-cg-move="${view}:-1" aria-label="Période précédente">←</button><button class="row-btn" data-cg-today="${view}">Aujourd’hui</button>`
+      + `<button class="row-btn" data-cg-move="${view}:1" aria-label="Période suivante">→</button><b>${esc(label)}</b></div>`
+      + `<div class="cal-grid ${f.layout}">${head}${cells}</div>`;
+  }
+  function moveCursor(view, step) {
+    const f = ui[view];
+    const c = f.cursor ? parseDay(f.cursor) : new Date();
+    if (step === 0) f.cursor = '';
+    else if (f.layout === 'week') { c.setDate(c.getDate() + 7 * step); f.cursor = isoDate(c); }
+    else { f.cursor = isoDate(new Date(c.getFullYear(), c.getMonth() + step, 1)); }
+    saveUi(); VIEW_RENDER[view](); applyRoleUI();
+  }
+
+  // Fiche complète d'une date : services, chants, comptes rendus, souvenirs, agenda.
+  let detailEventId = null;
+  function eventDetailHtml(e) {
+    const moments = state.moments.filter(m => m.event_id === e.id);
+    return `<p class="sub" style="margin:0 0 8px">${esc(whenLabel(e))}${e.location ? ` · 📍 ${esc(e.location)}` : ''}</p><div class="cal-tags">${kindTag(e)}${audienceTag(e)}</div>`
+      + `${e.notes ? `<p style="margin:10px 0 0;line-height:1.6">${esc(e.notes)}</p>` : ''}${servicesBlock(e)}`
+      + `<div class="doc-links">${setlistButton(e)}${moments.map(m => `<button class="row-btn" data-moment-open="${esc(m.id)}">📷 ${esc(m.title)}</button>`).join('')}</div>${docLinks(e)}`
+      + `${eventDate(e) >= startOfToday() ? `<div class="cal-actions">${calButtons(e)}</div>` : ''}`
+      + `${can('manage_events') ? `<div class="sub-actions" style="margin-top:10px"><button type="button" class="row-btn" data-edit-event="${esc(e.id)}">Modifier la date</button></div>` : ''}`;
+  }
+  function openEventDetail(e) {
+    detailEventId = e.id;
+    openForm({ title: e.title, submitLabel: 'Fermer', fields: [{ type: 'html', name: 'detail', html: `<div id="eventDetail">${eventDetailHtml(e)}</div>` }], onSubmit: async () => {} });
+  }
+  function refreshEventDetail() {
+    const host = $('#eventDetail');
+    const e = detailEventId && eventById(detailEventId);
+    if (host && e && $('#modal').open) host.innerHTML = eventDetailHtml(e);
+  }
+
+  // ───────────────────────── Répartition équitable des services libres ─────────────────────────
+  function fairPlan(weeks = 5) {
+    const now = startOfToday();
+    const end = new Date(+now + weeks * 7 * 864e5);
+    const people = state.people.filter(p => p.active);
+    if (!people.length) return [];
+    const load = new Map(); // nombre de services par personne et par type (90 derniers jours + à venir)
+    const key = (uid, svc) => `${uid}|${svc}`;
+    const since = new Date(+now - 90 * 864e5);
+    state.services.forEach(s => {
+      const e = eventById(s.event_id);
+      if (s.assigned_to && e && eventDate(e) >= since && s.status !== 'declined') load.set(key(s.assigned_to, s.service), (load.get(key(s.assigned_to, s.service)) || 0) + 1);
+    });
+    const plan = [];
+    state.events.filter(e => eventDate(e) >= now && eventDate(e) <= end).sort((a, b) => eventDate(a) - eventDate(b)).forEach(e => {
+      const svc = servicesOf(e.id);
+      svc.filter(s => !serviceWho(s)).forEach(s => {
+        const busy = new Set(svc.map(x => x.assigned_to).concat(plan.filter(p => p.e.id === e.id).map(p => p.uid)));
+        const declined = new Set(state.services.filter(x => x.event_id === e.id && x.status === 'declined').map(x => x.assigned_to));
+        const pick = people.filter(p => !busy.has(p.user_id) && !declined.has(p.user_id))
+          .map(p => ({ p, n: (load.get(key(p.user_id, s.service)) || 0) + (load.get(key(p.user_id, '*')) || 0) * 0.3 }))
+          .sort((a, b) => a.n - b.n || byText(a.p.display_name, b.p.display_name))[0];
+        if (!pick) return;
+        plan.push({ s, e, uid: pick.p.user_id, name: pick.p.display_name });
+        load.set(key(pick.p.user_id, s.service), (load.get(key(pick.p.user_id, s.service)) || 0) + 1);
+        load.set(key(pick.p.user_id, '*'), (load.get(key(pick.p.user_id, '*')) || 0) + 1);
+      });
+    });
+    return plan;
+  }
+  function fairForm() {
+    const plan = fairPlan();
+    if (!plan.length) { toast('Aucun service libre à répartir sur les 5 prochaines semaines.'); return; }
+    openForm({
+      title: 'Répartir équitablement',
+      submitLabel: `Attribuer ${plan.length} service${plan.length > 1 ? 's' : ''}`,
+      fields: [{ type: 'html', name: 'plan', html: '<p class="sub" style="margin:0 0 10px;line-height:1.6">Proposition fondée sur qui a le moins servi récemment (par type de service), sans doubler une personne le même jour ni reprogrammer quelqu’un qui s’est dit indisponible. Chacun devra confirmer.</p>'
+        + `<div class="fair-list">${plan.map(p => `<div><b>${esc(fmtDayMonth(eventDate(p.e)))}</b> ${esc(serviceLabel(p.s))} → <b>${esc(p.name)}</b></div>`).join('')}</div>` }],
+      onSubmit: async () => {
+        for (const p of plan) await api.saveService({ id: p.s.id, event_id: p.e.id, assigned_to: p.uid, assignee_name: null, status: 'pending' });
+        api.notify({ kind: 'service_new', service_ids: plan.map(p => p.s.id) }).catch(() => {});
+        toast(`${plan.length} service${plan.length > 1 ? 's' : ''} attribué${plan.length > 1 ? 's' : ''} : chacun reçoit une demande de confirmation.`);
+      },
+    });
+  }
+
+  // ───────────────────────── Notifications sur cet appareil ─────────────────────────
+  const PUSH_CATS = { services: 'Mes services (demandes, rappels)', events: 'Rencontres et récapitulatif', tasks: 'Missions et suivis', documents: 'Nouveaux comptes rendus', moments: 'Nouveaux souvenirs' };
+  const b64ToBytes = s => { const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+  function deviceLabel() {
+    const ua = navigator.userAgent;
+    const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Appareil';
+    const br = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+    return `${os}${br ? ` · ${br}` : ''}`;
+  }
+  let currentEndpoint = null;
+  async function pushState() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || location.protocol !== 'https:') return { supported: false };
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    currentEndpoint = sub?.endpoint || null;
+    return { supported: true, permission: Notification.permission, sub };
+  }
+  async function renderDevices() {
+    const box = $('#devicesBox');
+    if (!box) return;
+    if (!LIVE) { box.innerHTML = '<p class="sub" style="margin:0">Disponible une fois connecté à l’espace en ligne.</p>'; return; }
+    const st = await pushState();
+    const isIos = /iPhone|iPad/.test(navigator.userAgent);
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone;
+    const mine = state.devices.find(d => d.endpoint === currentEndpoint);
+    let html;
+    if (!st.supported) {
+      html = `<p class="sub" style="margin:0;line-height:1.6">${isIos && !standalone ? 'Sur iPhone : touchez <b>Partager → Sur l’écran d’accueil</b>, ouvrez FI space depuis l’icône, puis revenez ici.' : 'Ce navigateur ne permet pas les notifications. Essayez Chrome, Edge, Firefox ou Safari récent.'}</p>`;
+    } else if (st.permission === 'denied') {
+      html = '<p class="sub" style="margin:0">Notifications bloquées pour ce site : autorisez-les dans les réglages du navigateur, puis rechargez.</p>';
+    } else if (!mine) {
+      html = `<p class="sub" style="margin:0 0 10px">Recevez sur <b>${esc(deviceLabel())}</b> les demandes de confirmation et les rappels, même application fermée.</p><button class="primary" id="pushEnable">🔔 Activer sur cet appareil</button>`;
+    } else {
+      html = `<p style="margin:0 0 8px"><b>${esc(mine.device_label || deviceLabel())}</b> <span class="tag green">activé</span></p>`
+        + Object.entries(PUSH_CATS).map(([k, l]) => `<label class="switch"><input type="checkbox" class="check" data-push-pref="${k}" ${mine.prefs?.[k] !== false ? 'checked' : ''}> <span>${esc(l)}</span></label>`).join('')
+        + '<div class="sub-actions" style="margin-top:8px"><button class="row-btn" id="pushTest">Envoyer un essai</button><button class="row-btn" id="pushDisable">Désactiver sur cet appareil</button></div>';
+    }
+    const others = state.devices.filter(d => d.endpoint !== currentEndpoint);
+    if (others.length) html += `<p class="sub" style="margin:14px 0 6px">Mes autres appareils</p>${others.map(d => `<div class="device-row"><span>📱 ${esc(d.device_label || 'Appareil')}</span><button class="row-btn" data-device-remove="${esc(d.id)}">Retirer</button></div>`).join('')}`;
+    box.innerHTML = html;
+  }
+  async function enablePush() {
+    if (!cfg.vapidPublicKey) throw new Error('Notifications non configurées sur ce site.');
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications refusées sur cet appareil.');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(cfg.vapidPublicKey) });
+    const json = sub.toJSON();
+    await api.saveDevice({ endpoint: json.endpoint, p256dh: json.keys.p256dh, auth_key: json.keys.auth, device_label: deviceLabel() });
   }
 
   // ───────────────────────── Statistiques ─────────────────────────
@@ -1679,10 +2273,14 @@
 
   function renderAll() {
     renderFilterOptions();
-    renderDashboard(); renderMembers(); renderAttendance(); renderFollowups(); renderCalendar(); renderTasks(); renderServices(); renderDocuments(); renderGuide(); renderAdmin();
+    if (!ui.calendar.layout) ui.calendar.layout = 'list';
+    renderDashboard(); renderMembers(); renderAttendance(); renderFollowups(); renderCalendar(); renderTasks(); renderServices(); renderDocuments(); renderGuide(); renderSongs(); renderMoments(); renderAdmin();
     renderStats(); renderAccount(); renderDatalists();
     applyRoleUI();
     decorate();
+    refreshEventDetail();
+    renderDevices().catch(() => {});
+    const dl = $('#dlThemes'); if (dl) dl.innerHTML = songThemes().map(t => `<option value="${esc(t)}"></option>`).join('');
   }
 
   // ───────────────────────── Navigation ─────────────────────────
@@ -1718,7 +2316,7 @@
         + `${f.value ? '<label class="switch" style="margin-top:8px"><input type="checkbox" class="check" name="remove_photo"> Retirer la photo</label>' : ''}</div></div>`);
     }
     if (f.type === 'file') {
-      return `<label class="field" for="${id}" data-field="${f.name}"><span>${esc(f.label)}</span><input type="file" id="${id}" name="${f.name}" accept="${esc(f.accept || '')}">${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
+      return `<label class="field" for="${id}" data-field="${f.name}"><span>${esc(f.label)}</span><input type="file" id="${id}" name="${f.name}" accept="${esc(f.accept || '')}" ${f.multiple ? 'multiple data-multi' : ''}>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
     }
     if (f.type === 'html') return `<div class="field">${f.html}</div>`;
     if (f.type === 'checkbox') {
@@ -1849,8 +2447,10 @@
         { name: 'assigned_to', label: 'Attribuée à', type: 'select', value: t.assigned_to || '', options: peopleOptions() },
         { name: 'due_at', label: 'Échéance', type: 'date', value: t.due_at },
         { name: 'status', label: 'Avancement', type: 'select', value: t.status || 'todo', options: Object.entries(TASK_STATUS) },
+        { name: 'recurrence', label: 'Répétition', type: 'select', value: t.recurrence || '', options: Object.entries(RECURRENCES),
+          hint: 'Quand la tâche est terminée, la suivante est créée automatiquement (même personne, échéance décalée).' },
       ],
-      onSubmit: d => api.save('tasks', { id: t.id, title: d.title, description: nn(d.description), assigned_to: nn(d.assigned_to), due_at: nn(d.due_at), status: d.status }),
+      onSubmit: d => api.save('tasks', { id: t.id, title: d.title, description: nn(d.description), assigned_to: nn(d.assigned_to), due_at: nn(d.due_at), status: d.status, recurrence: nn(d.recurrence) }),
       onDelete: t.id ? () => api.remove('tasks', t.id) : null,
     });
   }
@@ -2006,6 +2606,49 @@
     else if (ds.addSvc) serviceForm({}, ds.addSvc);
     else if (ds.editSvc) serviceForm(state.services.find(x => x.id === ds.editSvc));
     else if (ds.editGuide) guideForm(ds.editGuide);
+    else if (ds.guideDeck !== undefined) { const p = guidePages().filter(x => !ds.guideDeck || x.slug === ds.guideDeck); openDeck(ds.guideDeck ? p[0]?.title || 'Guide' : 'Guide de la FI', guideCards(p)); }
+    else if (ds.deckFlip !== undefined) { deck.flipped = !deck.flipped; redrawDeck(); }
+    else if (ds.deckNext !== undefined) deckMove(1);
+    else if (ds.deckPrev !== undefined) deckMove(-1);
+    else if (ds.deckShuffle !== undefined) { deck.cards.sort(() => Math.random() - 0.5); deck.i = 0; deck.flipped = false; redrawDeck(); }
+    else if (ds.docCards) { const d = state.documents.find(x => x.id === ds.docCards); if (d) openDocument(d); }
+    else if (ds.docMakecards) {
+      const d = state.documents.find(x => x.id === ds.docMakecards);
+      if (d) act(async () => {
+        const blob = LIVE ? (await sb.storage.from('fi-documents').download(d.file_path)).data : await (await fetch(d.data_url)).blob();
+        if (!blob) throw new Error('Fichier introuvable.');
+        const { body, cards } = await analyseDocument(new File([blob], d.file_name), d.title);
+        if (!cards.length) throw new Error('Aucun texte exploitable dans ce fichier.');
+        await api.saveDocument({ id: d.id, body, cards }, null, d);
+      }, 'Fiches créées ✨');
+    }
+    else if (ds.songLyrics) { const sg = state.songs.find(x => x.id === ds.songLyrics); if (sg) openLyrics(sg.title, [sg]); }
+    else if (ds.editSong) songForm(state.songs.find(x => x.id === ds.editSong));
+    else if (ds.setlist) {
+      const ev = eventById(ds.setlist);
+      if (ev) {
+        const list = setlistOf(ev.id);
+        if (!list.length && canEditSetlist(ev)) setlistForm(ev);
+        else openLyrics(`Chants — ${ev.title}`, list, canEditSetlist(ev) ? ev.id : null);
+      }
+    }
+    else if (ds.setlistEdit) { const ev = eventById(ds.setlistEdit); if (ev) setlistForm(ev); }
+    else if (ds.lyricsFull !== undefined) { const box = $('.lyrics-box'); if (box?.requestFullscreen) box.requestFullscreen(); }
+    else if (ds.momentOpen) { const m = state.moments.find(x => x.id === ds.momentOpen); if (m) openMoment(m); }
+    else if (ds.momentEdit) { const m = state.moments.find(x => x.id === ds.momentEdit); if (m) momentForm(m); }
+    else if (ds.mediaRemove) { if (confirm('Retirer ce média ?')) act(() => api.removeMedia(ds.mediaRemove), 'Média retiré.').then(() => { const m = state.moments.find(x => x.id === $('#modal').dataset.momentId); if (m && $('#modal').open) openMoment(m); }); }
+    else if (ds.eventOpen) { const ev = eventById(ds.eventOpen); if (ev) openEventDetail(ev); }
+    else if (ds.cgMove) { const [v, n] = ds.cgMove.split(':'); moveCursor(v, Number(n)); }
+    else if (ds.cgToday) moveCursor(ds.cgToday, 0);
+    else if (ds.deviceRemove) act(() => api.removeDevice(ds.deviceRemove), 'Appareil retiré.');
+    else if (t.id === 'pushEnable') act(enablePush, 'Notifications activées sur cet appareil 🔔');
+    else if (t.id === 'pushTest') api.notify({ kind: 'push_test' }).then(r => toast(r.sent ? 'Notification d’essai envoyée.' : 'Aucun appareil n’a répondu.')).catch(err => toast(friendlyError(err)));
+    else if (t.id === 'pushDisable') act(async () => {
+      const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription();
+      const mine = state.devices.find(x => x.endpoint === currentEndpoint);
+      if (mine) await api.removeDevice(mine.id);
+      if (sub) await sub.unsubscribe();
+    }, 'Notifications désactivées sur cet appareil.');
     else if (ds.svcConfirm) { celebrate(t); act(() => api.respondService(ds.svcConfirm, { status: 'confirmed' }), 'Merci ! Service confirmé 🙏'); }
     else if (ds.svcDecline) { if (confirm('Indiquer que vous n’êtes pas disponible ? Les responsables seront prévenus dans l’application.')) act(() => api.respondService(ds.svcDecline, { status: 'declined' }), 'C’est noté : vous êtes indiqué indisponible.'); }
     else if (ds.svcClaim) { celebrate(t); act(() => api.respondService(ds.svcClaim, { assigned_to: state.userId }), 'Merci de vous proposer ! Le service est à vous 🙏'); }
@@ -2056,8 +2699,13 @@
     if (ds.taskDone) { if (t.checked) celebrate(t); act(() => api.save('tasks', { id: ds.taskDone, status: t.checked ? 'done' : 'todo' })); }
     else if (ds.taskStatus) { if (t.value === 'done') celebrate(t); act(() => api.save('tasks', { id: ds.taskStatus, status: t.value })); }
     else if (t.classList.contains('presence-check')) updatePresentCount();
+    else if (ds.pushPref) {
+      const mine = state.devices.find(x => x.endpoint === currentEndpoint);
+      if (mine) act(() => api.setDevicePrefs(mine.id, { ...(mine.prefs || {}), [ds.pushPref]: t.checked }));
+    }
     else if (ds.svcAssign !== undefined) {
       const x = state.services.find(v => v.id === ds.svcAssign);
+      if (x && t.value && t.value !== state.userId) setTimeout(() => api.notify({ kind: 'service_new', service_ids: [x.id] }).catch(() => {}), 1500);
       if (x) act(() => api.saveService({ id: x.id, event_id: x.event_id, assigned_to: nn(t.value), assignee_name: t.value ? null : x.assignee_name && !x.assigned_to ? x.assignee_name : null }),
         t.value && t.value !== state.userId ? 'Service attribué : en attente de confirmation.' : 'Service mis à jour.');
     }
@@ -2098,7 +2746,7 @@
       application: 'FI space', version: 1, exportedAt: new Date().toISOString(), organisation: state.orgName,
       roles: state.roles, comptes: state.people, membres: strip(state.members), evenements: state.events,
       participants: state.participants, presences: state.attendance, suivis: state.followups, taches: state.tasks,
-      documents: state.documents.map(({ data_url, ...others }) => others), services: state.services, guide: state.guide,
+      documents: state.documents.map(({ data_url, ...others }) => others), services: state.services, guide: state.guide, chants: state.songs, listes_de_chants: state.setlists, souvenirs: state.moments, medias: state.moments_media.map(({ file_path, ...m }) => m),
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -2131,7 +2779,7 @@
   $('#subscribeCal2').onclick = () => subscribeForm();
   $('#exportCsv').onclick = () => exportAttendanceCsv();
   // Tri et filtres : chaque contrôle porte data-ui="vue.clé".
-  const VIEW_RENDER = { members: renderMembers, attendance: renderAttendance, followups: renderFollowups, calendar: renderCalendar, tasks: renderTasks, services: renderServices, documents: renderDocuments, guide: renderGuide, admin: renderAdmin };
+  const VIEW_RENDER = { members: renderMembers, attendance: renderAttendance, followups: renderFollowups, calendar: renderCalendar, tasks: renderTasks, services: renderServices, documents: renderDocuments, guide: renderGuide, songs: renderSongs, moments: renderMoments, admin: renderAdmin };
   const onFilter = e => {
     const el = e.target.closest?.('[data-ui]');
     if (!el) return;
@@ -2151,6 +2799,13 @@
   }; });
   $('#addDocument').onclick = () => documentForm();
   $('#addSlots').onclick = () => slotsForm();
+  $('#fairBtn').onclick = () => fairForm();
+  $('#addSong').onclick = () => songForm();
+  $('#addMoment').onclick = () => momentForm();
+  $('#songsSetlist').onclick = () => {
+    const next = upcoming().find(e => setlistOf(e.id).length);
+    if (next) openLyrics(`Chants — ${next.title} (${fmtLongDay(eventDate(next))})`, setlistOf(next.id)); else toast('Aucune liste de chants prévue pour les prochaines dates.');
+  };
   $('#addGuide').onclick = () => guideForm();
   $('#importMembers').onclick = () => $('#importMembersFile').click();
   $('#importMembersFile').onchange = async e => {
@@ -2324,7 +2979,7 @@
       liveTimer = setTimeout(() => { if ($('#modal').open) later(); else refresh(); }, 900);
     };
     liveChannel = sb.channel(`fi-${state.orgId}`);
-    ['fi_events', 'event_services', 'tasks', 'fi_documents'].forEach(table =>
+    ['fi_events', 'event_services', 'tasks', 'fi_documents', 'fi_songs', 'event_songs', 'fi_moments', 'fi_moment_media'].forEach(table =>
       liveChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `organization_id=eq.${state.orgId}` }, later));
     liveChannel.subscribe();
   }

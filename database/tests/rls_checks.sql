@@ -1,4 +1,4 @@
--- FI space — vérification des droits (RLS + triggers), après les migrations 001 à 009.
+-- FI space — vérification des droits (RLS + triggers), après les migrations 001 à 011.
 -- Utilisation : Supabase → SQL Editor, coller ce fichier et exécuter.
 -- Tout se passe dans une transaction annulée à la fin (ROLLBACK) : rien n'est conservé.
 -- Le script s'arrête sur la première erreur « ÉCHEC : … ». Sinon la dernière ligne affiche « TOUS LES TESTS RLS SONT PASSÉS ».
@@ -83,8 +83,8 @@ insert into storage.objects (bucket_id, name) values
 do $$
 declare org uuid;
 begin
-  if (select count(*) from public.org_roles where organization_id = 'aa000000-0000-4000-8000-0000000000aa') <> 4 then
-    raise exception 'ÉCHEC : les 4 rôles par défaut ne sont pas créés'; end if;
+  if (select count(*) from public.org_roles where organization_id = 'aa000000-0000-4000-8000-0000000000aa') <> 6 then
+    raise exception 'ÉCHEC : les 6 rôles par défaut ne sont pas créés'; end if;
   org := public.bootstrap_first_admin('Boot@Exemple.test', 'FI test C (fictive)', 'Boot');
   if not exists (select 1 from public.account_roles ar join public.org_roles r on r.id = ar.role_id
                  where ar.user_id = 'a0000000-0000-4000-8000-000000000009' and r.organization_id = org and r.system_key = 'admin') then
@@ -102,7 +102,7 @@ begin
   if (select count(*) from public.attendance) <> 0 then raise exception 'ÉCHEC : un adjoint lit les présences'; end if;
   if (select count(*) from public.user_roles) <> 1 then raise exception 'ÉCHEC : un adjoint lit les comptes des autres'; end if;
   if (select count(*) from public.account_roles) <> 1 then raise exception 'ÉCHEC : un adjoint lit les rôles attribués aux autres'; end if;
-  if (select count(*) from public.org_roles) <> 4 then raise exception 'ÉCHEC : un adjoint doit voir les 4 rôles de sa FI uniquement'; end if;
+  if (select count(*) from public.org_roles) <> 6 then raise exception 'ÉCHEC : un adjoint doit voir les 6 rôles de sa FI uniquement'; end if;
   if (select count(*) from public.organizations) <> 1 then raise exception 'ÉCHEC : un adjoint voit une autre organisation'; end if;
   if (select count(*) from public.fi_events) <> 4 then raise exception 'ÉCHEC : un adjoint doit voir les 4 événements de sa FI'; end if;
   if (select count(*) from public.tasks) <> 1 then raise exception 'ÉCHEC : un adjoint doit lire uniquement ses tâches'; end if;
@@ -276,8 +276,23 @@ begin
   if (select count(*) from public.user_roles) <> 6 then raise exception 'ÉCHEC : l''admin doit voir les 6 comptes de sa FI'; end if;
   if (select count(*) from public.reminder_log) <> 1 then raise exception 'ÉCHEC : l''admin doit lire le journal des rappels'; end if;
 
+  -- Migration 011 : le pointage est réservé aux responsables, pilotes et copilotes (pas de rôle personnalisé).
+  begin
+    insert into public.org_roles (organization_id, name, color, position, permissions)
+      values ('aa000000-0000-4000-8000-0000000000aa', 'Gestion des présences', '#7a5cc4', 25, array['manage_attendance']);
+    raise exception 'ÉCHEC : rôle personnalisé avec le pointage accepté';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  begin
+    update public.org_roles set permissions = array['manage_attendance'] where system_key = 'deputy' and organization_id = 'aa000000-0000-4000-8000-0000000000aa';
+    raise exception 'ÉCHEC : pointage donné aux adjoints';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  if not exists (select 1 from public.org_roles where organization_id = 'aa000000-0000-4000-8000-0000000000aa' and system_key = 'pilot' and 'manage_attendance' = any(permissions))
+     or not exists (select 1 from public.org_roles where organization_id = 'aa000000-0000-4000-8000-0000000000aa' and system_key = 'copilot' and 'manage_attendance' = any(permissions)) then
+    raise exception 'ÉCHEC : rôles Pilote / Copilote absents ou sans pointage'; end if;
   insert into public.org_roles (organization_id, name, color, position, permissions)
-    values ('aa000000-0000-4000-8000-0000000000aa', 'Gestion des présences', '#7a5cc4', 25, array['manage_attendance'])
+    values ('aa000000-0000-4000-8000-0000000000aa', 'Statistiques', '#7a5cc4', 25, array['view_stats'])
     returning id into rid;
   insert into public.account_roles (user_id, organization_id, role_id)
     values ('a0000000-0000-4000-8000-000000000004', 'aa000000-0000-4000-8000-0000000000aa', rid);
@@ -336,14 +351,18 @@ begin
 end $$;
 reset role;
 
--- ───────── Rôle personnalisé « Gestion des présences » (adjoint 2) ─────────
+-- ───────── Rôle personnalisé « Statistiques » (adjoint 2) : lit, mais ne fait pas l'appel ─────────
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
 set local role authenticated;
 do $$
 begin
   if (select count(*) from public.fi_members) <> 3 then raise exception 'ÉCHEC : le rôle présences doit pouvoir lire les membres'; end if;
-  insert into public.attendance (organization_id, event_id, member_id, state)
-    values ('aa000000-0000-4000-8000-0000000000aa', 'e1000000-0000-4000-8000-000000000001', 'c1000000-0000-4000-8000-000000000002', 'absent');
+  begin
+    insert into public.attendance (organization_id, event_id, member_id, state)
+      values ('aa000000-0000-4000-8000-0000000000aa', 'e1000000-0000-4000-8000-000000000001', 'c1000000-0000-4000-8000-000000000002', 'absent');
+    raise exception 'ÉCHEC : un rôle sans pointage fait l''appel';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
   if (select count(*) from public.follow_ups) <> 0 then raise exception 'ÉCHEC : le rôle présences lit les suivis'; end if;
   begin
     insert into public.fi_members (organization_id, display_name) values ('aa000000-0000-4000-8000-0000000000aa', 'X');
@@ -737,6 +756,105 @@ begin
   delete from public.fi_moment_media where id = '61000000-0000-4000-8000-000000000001';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'ÉCHEC : le modérateur ne peut pas retirer un souvenir'; end if;
+end $$;
+reset role;
+
+
+-- ───────── Prière, verset, disponibilités, anniversaires, accueil (migration 011) ─────────
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  insert into public.prayer_requests (id, organization_id, body, anonymous, created_by)
+    values ('70000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', 'Prier pour mes examens', true, 'a0000000-0000-4000-8000-000000000002');
+  begin
+    insert into public.prayer_requests (organization_id, body, visibility) values ('aa000000-0000-4000-8000-0000000000aa', 'X', 'team');
+    raise exception 'ÉCHEC : un membre crée un sujet réservé à l''équipe';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+  insert into public.event_availability (event_id, organization_id, answer) values ('e1000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', 'yes');
+  begin
+    insert into public.event_availability (event_id, user_id, organization_id, answer) values ('e1000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000004', 'aa000000-0000-4000-8000-0000000000aa', 'no');
+    raise exception 'ÉCHEC : disponibilité saisie au nom d''un autre';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+  begin
+    insert into public.event_availability (event_id, organization_id, answer) values ('e1000000-0000-4000-8000-000000000002', 'aa000000-0000-4000-8000-0000000000aa', 'yes');
+    raise exception 'ÉCHEC : disponibilité sur une rencontre invisible';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+  if not public.set_my_birthday('aa000000-0000-4000-8000-0000000000aa', '12-25') then raise exception 'ÉCHEC : anniversaire non enregistré'; end if;
+  begin
+    perform public.set_my_birthday('aa000000-0000-4000-8000-0000000000aa', '13-40');
+    raise exception 'ÉCHEC : date d''anniversaire invalide acceptée';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+  begin
+    insert into public.fi_verses (organization_id, week_start, reference, verse_text) values ('aa000000-0000-4000-8000-0000000000aa', '2026-11-30', 'Ps 23:1', 'X');
+    raise exception 'ÉCHEC : un membre choisit le verset';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  insert into public.prayer_requests (id, organization_id, body, visibility)
+    values ('70000000-0000-4000-8000-000000000002', 'aa000000-0000-4000-8000-0000000000aa', 'Sujet pour l''équipe', 'team');
+  insert into public.fi_verses (organization_id, week_start, reference, verse_text) values ('aa000000-0000-4000-8000-0000000000aa', '2026-11-30', 'Ph 4:6', 'Texte du verset');
+  begin
+    insert into public.fi_verses (organization_id, week_start, reference, verse_text) values ('aa000000-0000-4000-8000-0000000000aa', '2026-12-02', 'X', 'X');
+    raise exception 'ÉCHEC : verset hors lundi accepté';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+  if (select count(*) from public.event_availability) <> 1 then raise exception 'ÉCHEC : le planning doit voir les disponibilités'; end if;
+  update public.fi_members set welcome_stage = 'contact', welcome_started = current_date where id = 'c1000000-0000-4000-8000-000000000002';
+  begin
+    update public.fi_members set welcome_stage = 'nimporte' where id = 'c1000000-0000-4000-8000-000000000002';
+    raise exception 'ÉCHEC : étape d''accueil inconnue acceptée';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+end $$;
+reset role;
+
+-- Adjoint 2 : voit le sujet anonyme sans son auteur, prie, ne peut pas retirer le sujet d'un autre.
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare n int; author text;
+begin
+  select author_name into author from public.list_prayers('aa000000-0000-4000-8000-0000000000aa') where id = '70000000-0000-4000-8000-000000000001';
+  if author is not null then raise exception 'ÉCHEC : l''auteur d''un sujet anonyme est révélé (%)', author; end if;
+  if (select count(*) from public.list_prayers('aa000000-0000-4000-8000-0000000000aa')) <> 2 then raise exception 'ÉCHEC : l''équipe doit voir les 2 sujets'; end if;
+  if (select count(*) from public.prayer_requests) <> 0 then raise exception 'ÉCHEC : lecture directe des sujets des autres'; end if;
+  insert into public.prayer_marks (request_id, organization_id) values ('70000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa');
+  delete from public.prayer_requests where id = '70000000-0000-4000-8000-000000000001';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'ÉCHEC : un compte retire le sujet de prière d''un autre'; end if;
+  if (select count(*) from public.event_availability) <> 0 then raise exception 'ÉCHEC : disponibilités des autres visibles sans gérer le planning'; end if;
+  if (select birth_day from public.upcoming_birthdays('aa000000-0000-4000-8000-0000000000aa') where display_name = 'Membre A1') is distinct from '12-25' then
+    raise exception 'ÉCHEC : anniversaire absent de la liste'; end if;
+  if (select count(*) from public.fi_verses) <> 1 then raise exception 'ÉCHEC : verset de la semaine invisible'; end if;
+end $$;
+reset role;
+
+-- Le membre : ne voit pas le sujet réservé à l'équipe, voit qu'on a prié pour lui, marque son sujet exaucé.
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  if (select count(*) from public.list_prayers('aa000000-0000-4000-8000-0000000000aa')) <> 1 then raise exception 'ÉCHEC : un membre voit un sujet réservé à l''équipe'; end if;
+  if (select prayed from public.list_prayers('aa000000-0000-4000-8000-0000000000aa')) <> 1 then raise exception 'ÉCHEC : compteur de prière'; end if;
+  if (select author_name from public.list_prayers('aa000000-0000-4000-8000-0000000000aa')) is distinct from 'Membre A1' then raise exception 'ÉCHEC : l''auteur doit voir son propre nom'; end if;
+  update public.prayer_requests set answered_at = now(), answered_note = 'Merci !' where id = '70000000-0000-4000-8000-000000000001';
+  begin
+    update public.prayer_requests set created_by = 'a0000000-0000-4000-8000-000000000002' where id = '70000000-0000-4000-8000-000000000001';
+    raise exception 'ÉCHEC : auteur du sujet modifiable';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000005","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  if (select count(*) from public.list_prayers('aa000000-0000-4000-8000-0000000000aa')) + (select count(*) from public.upcoming_birthdays('aa000000-0000-4000-8000-0000000000aa'))
+     + (select count(*) from public.fi_verses) <> 0 then raise exception 'ÉCHEC : la FI B voit la prière, les anniversaires ou le verset de la FI A'; end if;
+  begin
+    perform public.set_my_birthday('aa000000-0000-4000-8000-0000000000aa', '01-01');
+    raise exception 'ÉCHEC : anniversaire modifiable dans une autre FI';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if; end;
 end $$;
 reset role;
 

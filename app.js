@@ -26,7 +26,7 @@
   const PERMS = {
     administrator: ['Administrateur', 'Tous les droits, y compris les comptes et les rôles.'],
     manage_members: ['Gérer les membres', 'Ajouter, modifier, photos et tuteurs.'],
-    manage_attendance: ['Gérer les présences', 'Faire l’appel à chaque rencontre.'],
+    manage_attendance: ['Gérer les présences', 'Faire l’appel (réservé aux responsables, pilotes et copilotes).'],
     manage_followups: ['Gérer les suivis', 'Créer et suivre les prises de nouvelles.'],
     manage_events: ['Gérer le planning', 'Créer, modifier et cibler les événements.'],
     manage_tasks: ['Gérer les tâches', 'Créer et attribuer toutes les tâches.'],
@@ -38,6 +38,7 @@
     manage_moments: ['Modérer les souvenirs', 'Retirer les photos et vidéos partagées par d’autres.'],
   };
   const LEADER_PERMS = ['manage_members', 'manage_attendance', 'manage_followups', 'manage_events', 'manage_tasks', 'view_all_events', 'view_stats', 'send_reminders', 'manage_documents', 'manage_worship', 'manage_moments'];
+  const ATTENDANCE_ROLES = ['fi_leader', 'pilot', 'copilot'];
   const MEMBER_STATUS = { active: 'Actif', occasional: 'Occasionnel', to_contact: 'À recontacter', former: 'Ancien membre' };
   const FOLLOW_STATUS = { open: 'À planifier', planned: 'Planifié', done: 'Terminé' };
   const TASK_STATUS = { todo: 'À faire', in_progress: 'En cours', done: 'Terminé' };
@@ -49,7 +50,7 @@
   const DEFAULT_SERVICES = { rencontre: ['conduite_priere', 'conduite_fi'], priere: ['conduite_priere'], jeune: ['conduite_priere'], sortie: [], bilan: [], formation: [], autre: [] };
   const guessKind = title => { const t = norm(title); return /bilan/.test(t) ? 'bilan' : /sortie/.test(t) ? 'sortie' : /jeun/.test(t) ? 'jeune' : /priere/.test(t) ? 'priere' : /formation/.test(t) ? 'formation' : 'rencontre'; };
   const kindOf = e => e.kind || guessKind(e.title);
-  const VIEW_LABELS = { dashboard: 'Vue d’ensemble', members: 'Membres', attendance: 'Présences', followups: 'Suivis & contacts', calendar: 'Planning FI', tasks: 'Tâches', services: 'Programme des services', documents: 'Documents', guide: 'Guide de la FI', songs: 'Répertoire de chants', moments: 'Souvenirs', stats: 'Statistiques', account: 'Mon compte', admin: 'Administration' };
+  const VIEW_LABELS = { dashboard: 'Vue d’ensemble', members: 'Membres', attendance: 'Présences', followups: 'Suivis & contacts', calendar: 'Planning FI', tasks: 'Tâches', services: 'Programme des services', documents: 'Documents', guide: 'Guide de la FI', songs: 'Répertoire de chants', moments: 'Souvenirs', prayers: 'Mur de prière', stats: 'Statistiques', account: 'Mon compte', admin: 'Administration' };
   const DEFAULT_PREFS = { event_reminders: true, task_reminders: true, weekly_digest: true };
   const WEEKDAYS = [[1, 'Lundi'], [2, 'Mardi'], [3, 'Mercredi'], [4, 'Jeudi'], [5, 'Vendredi'], [6, 'Samedi'], [0, 'Dimanche']];
   // Palette des graphiques (validée daltonisme) : terminé, en cours, à faire.
@@ -146,7 +147,7 @@
   let sb = null;
   const emptyData = () => ({
     perms: new Set(), myRoleIds: [], myMemberId: null, roles: [], people: [], members: [], events: [], participants: {},
-    attendance: [], followups: [], tasks: [], documents: [], services: [], guide: [], songs: [], setlists: [], moments: [], moments_media: [], mediaUrls: {}, devices: [], photoUrls: {}, prefs: { ...DEFAULT_PREFS },
+    attendance: [], followups: [], tasks: [], documents: [], services: [], guide: [], songs: [], setlists: [], moments: [], moments_media: [], mediaUrls: {}, devices: [], prayers: [], verses: [], availability: [], birthdays: [], photoUrls: {}, prefs: { ...DEFAULT_PREFS },
   });
   const state = {
     userId: null, email: '', displayName: '', orgId: null, orgName: '', memberships: [],
@@ -177,6 +178,8 @@
     const day = n => { const d = new Date(today); d.setDate(d.getDate() + n); return isoDate(d); };
     const roles = [
       { id: 'r-admin', name: 'Administrateur', color: '#d9932b', position: 40, permissions: ['administrator'], system_key: 'admin' },
+      { id: 'r-pilot', name: 'Pilote FI', color: '#b0412e', position: 36, permissions: [...LEADER_PERMS], system_key: 'pilot' },
+      { id: 'r-copilot', name: 'Copilote FI', color: '#c4782f', position: 34, permissions: [...LEADER_PERMS], system_key: 'copilot' },
       { id: 'r-leader', name: 'Responsable FI', color: '#0f7a55', position: 30, permissions: [...LEADER_PERMS], system_key: 'fi_leader' },
       { id: 'r-deputy', name: 'Responsable adjoint', color: '#1798a8', position: 20, permissions: ['view_all_events'], system_key: 'deputy' },
       { id: 'r-member', name: 'Membre', color: '#8a918b', position: 10, permissions: [], system_key: 'member' },
@@ -274,14 +277,26 @@
       ['dmo0', '#0f7a55', '#1798a8', 'Photo fictive 1'], ['dmo0', '#d9932b', '#c4573a', 'Photo fictive 2'], ['dmo0', '#5a3fa8', '#1798a8', 'Photo fictive 3'],
       ['dmo1', '#245342', '#c4a35f', 'Photo fictive 4'],
     ].map(([moment_id, a, b, label], i) => ({ id: `dmm${i}`, moment_id, mime_type: 'image/svg+xml', created_by: moments.find(m => m.id === moment_id).created_by, data_url: svgPhoto(a, b, label) }));
+    members[0].birth_day = isoDate(new Date(Date.now() + 3 * 864e5)).slice(5);
+    members[4].birth_day = isoDate(new Date(Date.now() + 9 * 864e5)).slice(5);
+    members.push({ id: 'dmN', display_name: 'Nina (nouvelle)', availability: 'Mardi soir', status: 'active', tutor_user_id: 'demo-thomas', user_id: null, welcome_stage: 'tutor', welcome_started: day(-10) });
+    const prayers = [
+      { id: 'dp0', body: 'Pour la santé d’une proche (sujet fictif).', anonymous: false, visibility: 'all', created_by: 'demo-camille', created_at: new Date(Date.now() - 2 * 864e5).toISOString(), prayed_by: ['demo-marie', 'demo-thomas'] },
+      { id: 'dp1', body: 'Pour trouver un emploi (sujet fictif).', anonymous: true, visibility: 'all', created_by: 'demo-hugo', created_at: new Date(Date.now() - 5 * 864e5).toISOString(), prayed_by: ['demo-marie'] },
+      { id: 'dp2', body: 'Pour l’organisation de la sortie (sujet fictif).', anonymous: false, visibility: 'team', created_by: 'demo-marie', created_at: new Date(Date.now() - 864e5).toISOString(), prayed_by: [] },
+      { id: 'dp3', body: 'Pour les examens de fin d’année (sujet fictif).', anonymous: false, visibility: 'all', created_by: 'demo-lea', created_at: new Date(Date.now() - 20 * 864e5).toISOString(), answered_at: new Date(Date.now() - 3 * 864e5).toISOString(), answered_note: 'Réussis, merci à tous !', prayed_by: ['demo-marie', 'demo-camille', 'demo-thomas'] },
+    ];
+    const monday = isoDate(startOfWeek(new Date()));
+    const verses = [{ id: 'dv0', week_start: monday, reference: 'Philippiens 4:6 (exemple)', verse_text: 'Ne vous inquiétez de rien ; mais en toute chose faites connaître vos besoins à Dieu par des prières et des supplications, avec des actions de grâces.' }];
+    const availability = [{ event_id: 'de1', user_id: 'demo-thomas', answer: 'yes' }, { event_id: 'de1', user_id: 'demo-hugo', answer: 'no' }, { event_id: 'de3', user_id: 'demo-lea', answer: 'maybe' }];
     tasks.push({ id: 'dtR', title: 'Envoyer le rappel de la rencontre', description: 'Tâche récurrente (fictive).', assigned_to: 'demo-marie', due_at: day(1), status: 'todo', recurrence: 'weekly' });
-    return { orgName: 'FI de démonstration', defaultUser: 'demo-marie', roles, people, members, events, participants: { de2: ['dm0', 'dm4'] }, attendance, followups, tasks, documents, services, guide: [], songs, setlists, moments, moments_media, photos: {}, prefs: {} };
+    return { orgName: 'FI de démonstration', defaultUser: 'demo-marie', roles, people, members, events, participants: { de2: ['dm0', 'dm4'] }, attendance, followups, tasks, documents, services, guide: [], songs, setlists, moments, moments_media, prayers, verses, availability, photos: {}, prefs: {} };
   }
 
   // Transforme le fichier privé (format simple, par noms) en données de l'application.
   function buildLocal(data) {
     const roles = buildDemo().roles;
-    const roleId = { admin: 'r-admin', fi_leader: 'r-leader', deputy: 'r-deputy', member: 'r-member' };
+    const roleId = { admin: 'r-admin', pilot: 'r-pilot', copilot: 'r-copilot', fi_leader: 'r-leader', deputy: 'r-deputy', member: 'r-member' };
     const slug = s => `l-${norm(s).replace(/[^a-z0-9]+/g, '-')}`;
     const members = (data.members || []).map(m => ({ id: slug(m.name), display_name: m.name, status: m.status || 'active', availability: m.availability || null, tutor_user_id: null, user_id: null }));
     const people = (data.accounts || []).map(a => ({
@@ -294,7 +309,7 @@
     const at = (d, t) => new Date(`${d}T${t || '19:00'}`).toISOString();
     return {
       version: data.version || 1, orgName: data.orgName || 'FI', defaultUser: uid(data.me) || people[0]?.user_id,
-      roles, people, members, participants: {}, attendance: [], documents: [], services: [], guide: [], songs: [], setlists: [], moments: [], moments_media: [], photos: {}, prefs: {},
+      roles, people, members, participants: {}, attendance: [], documents: [], services: [], guide: [], songs: [], setlists: [], moments: [], moments_media: [], prayers: [], verses: [], availability: [], photos: {}, prefs: {},
       events: (data.events || []).map((e, i) => ({ id: `le${i}`, title: e.title, starts_at: at(e.date, e.time), ends_at: null, location: e.location || null, notes: e.notes || null, audience: e.audience || 'all', kind: e.kind || guessKind(e.title) })),
       followups: (data.followups || []).map((f, i) => ({ id: `lf${i}`, contact_label: f.contact, next_action: f.action, owner_user_id: uid(f.owner), due_at: f.due || null, status: f.status || 'open' })),
       tasks: (data.tasks || []).map((t, i) => ({ id: `lt${i}`, title: t.title, description: t.description || null, assigned_to: uid(t.owner), due_at: t.due || null, status: t.status || 'todo' })),
@@ -363,6 +378,17 @@
     state.moments = clone(demo.moments);
     state.moments_media = demo.moments_media.map(({ data_url, ...m }) => ({ ...m }));
     state.mediaUrls = Object.fromEntries(demo.moments_media.map(m => [m.id, m.data_url]));
+    demo.prayers ||= []; demo.verses ||= []; demo.availability ||= [];
+    const teamSees = can('view_all_events') || can('manage_events');
+    const nameOfUser = uid => demo.people.find(p => p.user_id === uid)?.display_name || null;
+    state.prayers = demo.prayers.filter(p => p.visibility === 'all' || teamSees).map(p => ({
+      id: p.id, body: p.body, anonymous: p.anonymous, visibility: p.visibility, created_at: p.created_at, answered_at: p.answered_at || null, answered_note: p.answered_note || null,
+      mine: p.created_by === state.userId, author_name: p.anonymous && p.created_by !== state.userId ? null : nameOfUser(p.created_by),
+      prayed: p.prayed_by.length, i_prayed: p.prayed_by.includes(state.userId) }))
+      .sort((a, b) => Boolean(a.answered_at) - Boolean(b.answered_at) || b.created_at.localeCompare(a.created_at));
+    state.verses = clone(demo.verses);
+    state.availability = clone(demo.availability.filter(a => a.user_id === state.userId || can('manage_events')));
+    state.birthdays = demo.members.filter(m => m.birth_day && m.status !== 'former').map(m => ({ member_id: m.id, display_name: m.display_name, birth_day: m.birth_day, mine: m.user_id === state.userId }));
     state.services = clone(demo.services.filter(x => state.events.some(e => e.id === x.event_id)));
     state.guide = clone(demo.guide);
     const teamDocs = can('manage_documents') || can('view_all_events');
@@ -425,7 +451,7 @@
       parts: sb.from('event_participants').select('event_id,member_id').eq('organization_id', org),
       tasks: sb.from('tasks').select('id,title,description,assigned_to,due_at,status,recurrence').eq('organization_id', org).order('due_at', { ascending: true, nullsFirst: false }),
       me: sb.from('fi_members').select('id').eq('organization_id', org).eq('user_id', state.userId).maybeSingle(),
-      documents: sb.from('fi_documents').select('id,title,category,description,doc_date,audience,file_path,file_name,mime_type,size_bytes,created_at,event_id,cards').eq('organization_id', org).order('doc_date', { ascending: false, nullsFirst: false }),
+      documents: sb.from('fi_documents').select('id,title,category,description,doc_date,audience,file_path,file_name,mime_type,size_bytes,created_at,event_id,cards,body').eq('organization_id', org).order('doc_date', { ascending: false, nullsFirst: false }),
       services: sb.from('event_services').select('id,event_id,service,label,assigned_to,assignee_name,status,note,responded_at').eq('organization_id', org),
       guide: sb.from('fi_guide').select('id,slug,title,body,position,updated_at').eq('organization_id', org).order('position'),
       songs: sb.from('fi_songs').select('id,title,artist,song_key,themes,link,lyrics,notes').eq('organization_id', org).order('title'),
@@ -433,9 +459,13 @@
       moments: sb.from('fi_moments').select('id,title,description,moment_date,event_id,created_by').eq('organization_id', org).order('moment_date', { ascending: false }).limit(200),
       moments_media: sb.from('fi_moment_media').select('id,moment_id,file_path,mime_type,size_bytes,created_by,created_at').eq('organization_id', org).order('created_at', { ascending: false }).limit(400),
       devices: sb.from('push_subscriptions').select('id,endpoint,device_label,prefs').eq('organization_id', org).eq('user_id', state.userId),
+      prayers: sb.rpc('list_prayers', { target_org: org }),
+      verses: sb.from('fi_verses').select('id,week_start,reference,verse_text').eq('organization_id', org).order('week_start', { ascending: false }).limit(8),
+      availability: sb.from('event_availability').select('event_id,user_id,answer').eq('organization_id', org),
+      birthdays: sb.rpc('upcoming_birthdays', { target_org: org }),
       prefs: sb.from('notification_prefs').select('event_reminders,task_reminders,weekly_digest').eq('organization_id', org).eq('user_id', state.userId).maybeSingle(),
     };
-    if (seesMembers()) reqs.members = sb.from('fi_members').select('id,display_name,status,availability,tutor_user_id,photo_path,user_id').eq('organization_id', org).order('display_name');
+    if (seesMembers()) reqs.members = sb.from('fi_members').select('id,display_name,status,availability,tutor_user_id,photo_path,user_id,birth_day,welcome_stage,welcome_started').eq('organization_id', org).order('display_name');
     if (can('manage_followups')) reqs.followups = sb.from('follow_ups').select('id,contact_label,next_action,owner_user_id,due_at,status').eq('organization_id', org).order('due_at', { ascending: true, nullsFirst: false });
     if (seesMembers() || can('manage_tasks')) reqs.people = sb.rpc('list_org_people', { target_org: org });
     const keys = Object.keys(reqs);
@@ -460,6 +490,10 @@
     next.moments = got.moments || [];
     next.moments_media = got.moments_media || [];
     next.devices = got.devices || [];
+    next.prayers = got.prayers || [];
+    next.verses = got.verses || [];
+    next.availability = got.availability || [];
+    next.birthdays = got.birthdays || [];
     if (next.moments_media.length) {
       const { data } = await sb.storage.from('fi-moments').createSignedUrls(next.moments_media.slice(0, 200).map(m => m.file_path), 3600);
       (data || []).forEach(d => { const m = next.moments_media.find(x => x.file_path === d.path); if (m && d.signedUrl) next.mediaUrls[m.id] = d.signedUrl; });
@@ -612,6 +646,55 @@
       check(await sb.from('fi_guide').delete().eq('organization_id', state.orgId).eq('slug', slug).select('id'), 'Suppression refusée.');
     },
 
+    async savePrayer(row) {
+      if (!LIVE) { const id = `dp${++demoSeq}`; demo.prayers.unshift({ ...row, id, created_by: state.userId, created_at: new Date().toISOString(), prayed_by: [] }); return id; }
+      return check(await sb.from('prayer_requests').insert({ ...row, organization_id: state.orgId }).select('id'), 'Action refusée.')[0].id;
+    },
+    async togglePray(p) {
+      if (!LIVE) {
+        const x = demo.prayers.find(v => v.id === p.id);
+        x.prayed_by = p.i_prayed ? x.prayed_by.filter(u => u !== state.userId) : [...x.prayed_by, state.userId];
+        return;
+      }
+      if (p.i_prayed) check(await sb.from('prayer_marks').delete().eq('request_id', p.id).eq('user_id', state.userId));
+      else check(await sb.from('prayer_marks').insert({ request_id: p.id, organization_id: state.orgId }));
+    },
+    async answerPrayer(id, note) {
+      const row = { answered_at: new Date().toISOString(), answered_note: nn(note) };
+      if (!LIVE) { Object.assign(demo.prayers.find(v => v.id === id), row); return; }
+      check(await sb.from('prayer_requests').update(row).eq('id', id).select('id'), 'Action refusée.');
+    },
+    async removePrayer(id) {
+      if (!LIVE) { demo.prayers = demo.prayers.filter(v => v.id !== id); return; }
+      check(await sb.from('prayer_requests').delete().eq('id', id).select('id'), 'Suppression refusée.');
+    },
+    async saveVerse(row) {
+      if (!LIVE) {
+        if (!can('manage_documents')) throw denied();
+        demo.verses = demo.verses.filter(v => v.week_start !== row.week_start).concat({ id: `dv${++demoSeq}`, ...row });
+        return;
+      }
+      check(await sb.from('fi_verses').upsert({ ...row, organization_id: state.orgId }, { onConflict: 'organization_id,week_start' }).select('id'), 'Action refusée.');
+    },
+    async setAvailability(eventId, answer) {
+      if (!LIVE) {
+        demo.availability = demo.availability.filter(a => !(a.event_id === eventId && a.user_id === state.userId));
+        if (answer) demo.availability.push({ event_id: eventId, user_id: state.userId, answer });
+        return;
+      }
+      if (!answer) { check(await sb.from('event_availability').delete().eq('event_id', eventId).eq('user_id', state.userId)); return; }
+      check(await sb.from('event_availability').upsert({ event_id: eventId, user_id: state.userId, organization_id: state.orgId, answer }, { onConflict: 'event_id,user_id' }));
+    },
+    async setMyBirthday(mmdd) {
+      if (!LIVE) {
+        const m = demo.members.find(x => x.user_id === state.userId);
+        if (!m) return false;
+        m.birth_day = mmdd; return true;
+      }
+      const { data, error } = await sb.rpc('set_my_birthday', { target_org: state.orgId, mmdd: mmdd || '' });
+      if (error) throw error;
+      return data === true;
+    },
     async setSetlist(eventId, songIds) {
       const rows = songIds.map((song_id, position) => ({ event_id: eventId, song_id, position }));
       if (!LIVE) {
@@ -1042,6 +1125,8 @@
     $('#progressText').textContent = state.tasks.length ? `${done} sur ${state.tasks.length}` : '–';
     $('#progressBar').style.width = state.tasks.length ? `${(done / state.tasks.length) * 100}%` : '0';
     $('#dashAlerts').innerHTML = seesMembers() && state.attendance.length ? alertsHtml() : '';
+    $('#verseBox').innerHTML = verseCard();
+    $('#dashExtras').innerHTML = welcomeCard() + birthdaysCard();
   }
 
   // ───────────────────────── Tri, filtres et exports des listes ─────────────────────────
@@ -1055,6 +1140,7 @@
     services: { q: '', kind: '', service: '', state: '', period: 'upcoming', layout: 'list', cursor: '' },
     songs: { q: '', theme: '', sort: 'title' },
     moments: { q: '', year: '' },
+    prayers: { q: '', state: 'open' },
     guide: { q: '' },
     tasks: { q: '', status: 'open', who: '', due: '', sort: 'due' },
     documents: { q: '', category: '', sort: 'date-desc' },
@@ -1349,7 +1435,7 @@
     $('#docRows').innerHTML = list.map(d => `<div class="doc-card"><div class="doc-icon" aria-hidden="true">${fileIcon(d)}</div><div class="doc-info"><b>${esc(d.title)}</b>`
       + `<small>${esc(DOC_CATEGORIES[d.category] || 'Autre')}${d.doc_date ? ` · ${esc(fmtLongDay(parseDay(d.doc_date)))}` : ''}${d.file_name ? ` · ${esc(d.file_name)}${d.size_bytes != null ? ` (${fmtSize(d.size_bytes)})` : ''}` : ''}</small>`
       + `${d.description ? `<p>${esc(d.description)}</p>` : ''}<div class="cal-tags"><span class="tag ${d.audience === 'all' ? 'aud-invite' : 'aud-team'}">${esc(DOC_AUDIENCES[d.audience] || '')}</span>${d.event_id && eventById(d.event_id) ? `<span class="tag">📅 ${esc(fmtDayMonth(eventDate(eventById(d.event_id))))} · ${esc(eventById(d.event_id).title)}</span>` : ''}</div></div>`
-      + `<div class="doc-actions">${d.cards?.length ? `<button class="row-btn ok" data-doc-cards="${esc(d.id)}">🗂 Fiches (${d.cards.length})</button>` : d.file_name && can('manage_documents') && /\.(docx|pdf)$/i.test(d.file_name) ? `<button class="row-btn" data-doc-makecards="${esc(d.id)}">✨ Créer les fiches</button>` : ''}${d.file_name ? `<button class="row-btn" data-doc-download="${esc(d.id)}">⇩ Télécharger</button>` : ''}<button class="row-btn" data-perm="manage_documents" data-edit-doc="${esc(d.id)}">Modifier</button></div></div>`).join('')
+      + `<div class="doc-actions">${d.body && can('manage_documents') ? `<button class="row-btn" data-doc-ai="${esc(d.id)}" title="Fiches plus fines rédigées par l’IA Claude (facultatif)">🤖 Synthèse IA</button>` : ''}${d.cards?.length ? `<button class="row-btn ok" data-doc-cards="${esc(d.id)}">🗂 Fiches (${d.cards.length})</button>` : d.file_name && can('manage_documents') && /\.(docx|pdf)$/i.test(d.file_name) ? `<button class="row-btn" data-doc-makecards="${esc(d.id)}">✨ Créer les fiches</button>` : ''}${d.file_name ? `<button class="row-btn" data-doc-download="${esc(d.id)}">⇩ Télécharger</button>` : ''}<button class="row-btn" data-perm="manage_documents" data-edit-doc="${esc(d.id)}">Modifier</button></div></div>`).join('')
       || `<div class="empty">${state.documents.length ? 'Aucun document ne correspond aux filtres.' : 'Aucun document pour le moment.'}</div>`;
   }
 
@@ -1417,7 +1503,7 @@
     const status = !who ? 'À pourvoir' : s.assigned_to ? SERVICE_STATUS[s.status] : 'Prévu (sans compte)';
     const manager = can('manage_events');
     const whoHtml = manager && inline && eventDate(e) >= startOfToday()
-      ? `<select class="svc-assign" data-svc-assign="${esc(s.id)}" aria-label="Personne pour ${esc(serviceLabel(s))}">${[['', s.assignee_name && !s.assigned_to ? `${s.assignee_name} (sans compte)` : '— À pourvoir —'], ...state.people.filter(p => p.active).map(p => [p.user_id, p.display_name])]
+      ? `<select class="svc-assign" data-svc-assign="${esc(s.id)}" aria-label="Personne pour ${esc(serviceLabel(s))}">${[['', s.assignee_name && !s.assigned_to ? `${s.assignee_name} (sans compte)` : '— À pourvoir —'], ...state.people.filter(p => p.active).map(p => [p.user_id, `${p.display_name}${availabilityOf(e.id, p.user_id) ? ` ${AVAIL[availabilityOf(e.id, p.user_id)][0]}` : ''}`])]
         .map(([v, l]) => `<option value="${esc(v)}" ${v === (s.assigned_to || '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
       : `<span class="svc-who">${esc(who || '—')}${mine ? ' · vous' : ''}</span>`;
     return `<div class="svc ${cls} ${mine ? 'mine' : ''}"><span class="svc-name">${esc(serviceLabel(s))}</span>${whoHtml}<span class="svc-status ${cls}">${esc(status)}</span>`
@@ -1541,7 +1627,7 @@
 
   // ───────────────────────── Guide de la FI ─────────────────────────
   const DEFAULT_GUIDE = [
-    { slug: 'but', title: 'À quoi sert FI space ?', body: 'FI space rassemble au même endroit tout ce qui fait vivre la FI :\n- **Le planning** : rencontres, temps de prière, jeûnes, sorties, bilans.\n- **Le programme des services** : qui conduit la prière, qui conduit le temps de FI, la louange, l’accueil…\n- **Les missions** confiées à chacun, avec leurs échéances.\n- **Les comptes rendus et documents**, rattachés aux dates du planning.\n- Pour les responsables : membres, présences, suivis et statistiques.\n\nLe but : que chacun sache où et quand, ce qu’on attend de lui, et que rien ne se perde d’une semaine à l’autre.' },
+    { slug: 'but', title: 'À quoi sert FI space ?', body: 'FI space rassemble au même endroit tout ce qui fait vivre la FI :\n- **Le planning** : rencontres, temps de prière, jeûnes, sorties, bilans.\n- **Le programme des services** : qui conduit la prière, qui conduit le temps de FI, la louange, l’accueil…\n- **Les missions** confiées à chacun, avec leurs échéances.\n- **Les comptes rendus et documents**, rattachés aux dates du planning.\n- **Le mur de prière**, le **verset de la semaine**, les **chants** et les **souvenirs** de la FI.\n- **Vos disponibilités**, pour aider les responsables à programmer les services.\n- Pour les responsables : membres, présences, suivis et statistiques.\n\nLe but : que chacun sache où et quand, ce qu’on attend de lui, et que rien ne se perde d’une semaine à l’autre.' },
     { slug: 'famille-impact', title: 'La famille d’impact (FI)', body: 'La FI est un petit groupe qui se retrouve chaque semaine pour prier, partager et prendre soin les uns des autres.\n\n**Le rythme du mois**\n- Une rencontre FI chaque semaine (le mardi).\n- Une **sortie fraternelle** le premier mardi du mois.\n- Des **temps de prière** et de **jeûne** selon le planning.\n- Une rencontre commune **FI + FIJ**.\n- Le **bilan des responsables** chaque dimanche, de 20 h à 20 h 30.\n\nChaque membre a un **tuteur** : un responsable qui prend de ses nouvelles et l’accompagne.' },
     { slug: 'deroule', title: 'Déroulé d’une rencontre et temps de partage', body: '**Déroulé type**\n- Accueil.\n- Prière d’ouverture, menée par le conducteur de prière.\n- Temps de partage, mené par le conducteur du temps de FI.\n- Prière de clôture.\n\n**Conduire le temps de partage**\n- Partir d’une **notion**, puis voir comment elle se **manifeste** dans nos vies, et enfin **comment s’améliorer**.\n- Garder une **suite logique** d’une semaine à l’autre.\n- Faire parler **ceux qui parlent le moins**.\n- **Clôturer avec un verset**.' },
     { slug: 'priere', title: 'Les temps de prière', body: '- Les temps de prière commencent à **5 h précises** (et non 4 h 45).\n- Le **conducteur de prière** ouvre le temps, guide les sujets et le clôt. Il prépare ses sujets à l’avance.\n- Les sujets du moment sont indiqués dans la note de la date, dans le planning.\n- Chaque nouveau conducteur fait d’abord un point avec les responsables : comment on prie à l’église, et ce qu’on attend d’un conducteur.' },
@@ -2022,8 +2108,9 @@
       svc.filter(s => !serviceWho(s)).forEach(s => {
         const busy = new Set(svc.map(x => x.assigned_to).concat(plan.filter(p => p.e.id === e.id).map(p => p.uid)));
         const declined = new Set(state.services.filter(x => x.event_id === e.id && x.status === 'declined').map(x => x.assigned_to));
-        const pick = people.filter(p => !busy.has(p.user_id) && !declined.has(p.user_id))
-          .map(p => ({ p, n: (load.get(key(p.user_id, s.service)) || 0) + (load.get(key(p.user_id, '*')) || 0) * 0.3 }))
+        const pick = people.filter(p => !busy.has(p.user_id) && !declined.has(p.user_id) && availabilityOf(e.id, p.user_id) !== 'no')
+          .map(p => ({ p, n: (load.get(key(p.user_id, s.service)) || 0) + (load.get(key(p.user_id, '*')) || 0) * 0.3
+            - (availabilityOf(e.id, p.user_id) === 'yes' ? 0.6 : 0) + (availabilityOf(e.id, p.user_id) === 'maybe' ? 0.3 : 0) }))
           .sort((a, b) => a.n - b.n || byText(a.p.display_name, b.p.display_name))[0];
         if (!pick) return;
         plan.push({ s, e, uid: pick.p.user_id, name: pick.p.display_name });
@@ -2039,7 +2126,7 @@
     openForm({
       title: 'Répartir équitablement',
       submitLabel: `Attribuer ${plan.length} service${plan.length > 1 ? 's' : ''}`,
-      fields: [{ type: 'html', name: 'plan', html: '<p class="sub" style="margin:0 0 10px;line-height:1.6">Proposition fondée sur qui a le moins servi récemment (par type de service), sans doubler une personne le même jour ni reprogrammer quelqu’un qui s’est dit indisponible. Chacun devra confirmer.</p>'
+      fields: [{ type: 'html', name: 'plan', html: '<p class="sub" style="margin:0 0 10px;line-height:1.6">Proposition fondée sur les disponibilités indiquées et sur qui a le moins servi récemment, sans doubler une personne le même jour ni programmer quelqu’un d’indisponible. Chacun devra confirmer.</p>'
         + `<div class="fair-list">${plan.map(p => `<div><b>${esc(fmtDayMonth(eventDate(p.e)))}</b> ${esc(serviceLabel(p.s))} → <b>${esc(p.name)}</b></div>`).join('')}</div>` }],
       onSubmit: async () => {
         for (const p of plan) await api.saveService({ id: p.s.id, event_id: p.e.id, assigned_to: p.uid, assignee_name: null, status: 'pending' });
@@ -2050,7 +2137,7 @@
   }
 
   // ───────────────────────── Notifications sur cet appareil ─────────────────────────
-  const PUSH_CATS = { services: 'Mes services (demandes, rappels)', events: 'Rencontres et récapitulatif', tasks: 'Missions et suivis', documents: 'Nouveaux comptes rendus', moments: 'Nouveaux souvenirs' };
+  const PUSH_CATS = { prayers: 'Mur de prière', community: 'Verset de la semaine, anniversaires', services: 'Mes services (demandes, rappels)', events: 'Rencontres et récapitulatif', tasks: 'Missions et suivis', documents: 'Nouveaux comptes rendus', moments: 'Nouveaux souvenirs' };
   const b64ToBytes = s => { const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
   function deviceLabel() {
     const ua = navigator.userAgent;
@@ -2097,6 +2184,197 @@
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(cfg.vapidPublicKey) });
     const json = sub.toJSON();
     await api.saveDevice({ endpoint: json.endpoint, p256dh: json.keys.p256dh, auth_key: json.keys.auth, device_label: deviceLabel() });
+  }
+
+  // ───────────────────────── Mur de prière ─────────────────────────
+  function renderPrayers() {
+    const f = ui.prayers;
+    const list = state.prayers.filter(p => (f.state === 'all' || (f.state === 'answered' ? p.answered_at : f.state === 'mine' ? p.mine : !p.answered_at)) && matches(f.q, p.body, p.author_name));
+    const open = state.prayers.filter(p => !p.answered_at).length;
+    $('#prayerTag').textContent = `${open} sujet${open > 1 ? 's' : ''} en cours`;
+    countLabel('#prayersCount', list.length, state.prayers.length, 'sujet');
+    $('#prayerRows').innerHTML = list.map(p => `<article class="prayer-card ${p.answered_at ? 'answered' : ''}"><p class="prayer-body">${esc(p.body)}</p>`
+      + `<small>${esc(p.anonymous ? 'Anonyme' : p.author_name || 'Anonyme')}${p.mine ? ' · vous' : ''} · ${esc(fmtLongDay(new Date(p.created_at)))}${p.visibility === 'team' ? ' · <span class="tag aud-team">Équipe</span>' : ''}</small>`
+      + `${p.answered_at ? `<p class="prayer-answer">✨ Exaucé${p.answered_note ? ` : ${esc(p.answered_note)}` : ''}</p>` : ''}`
+      + `<div class="prayer-actions"><button class="row-btn ${p.i_prayed ? 'ok' : ''}" data-pray="${esc(p.id)}" aria-pressed="${p.i_prayed}">🙏 ${p.i_prayed ? 'J’ai prié' : 'Je prie'} · ${p.prayed}</button>`
+      + `${p.mine && !p.answered_at ? `<button class="row-btn" data-prayer-answered="${esc(p.id)}">✨ Exaucé</button>` : ''}`
+      + `${p.mine || can('manage_members') ? `<button class="row-btn" data-prayer-remove="${esc(p.id)}">Retirer</button>` : ''}</div></article>`).join('')
+      || `<div class="panel empty">${state.prayers.length ? 'Aucun sujet ne correspond.' : 'Aucun sujet pour le moment : déposez le premier, la FI priera avec vous.'}</div>`;
+  }
+  function prayerForm() {
+    const team = can('view_all_events') || can('manage_events');
+    openForm({
+      title: 'Déposer un sujet de prière',
+      submitLabel: 'Déposer',
+      fields: [
+        { name: 'body', label: 'Sujet de prière', type: 'textarea', rows: 4, required: true, maxlength: 500, hint: 'Restez sobre : pas de détails intimes ni de noms de tiers.' },
+        { name: 'anonymous', label: 'Rester anonyme (votre nom n’apparaîtra pas)', type: 'checkbox', value: false },
+        ...(team ? [{ name: 'visibility', label: 'Visible par', type: 'select', value: 'all', options: [['all', 'Toute la FI'], ['team', 'L’équipe seulement']] }] : []),
+      ],
+      onSubmit: async d => {
+        const id = await api.savePrayer({ body: d.body, anonymous: Boolean(d.anonymous), visibility: d.visibility || 'all' });
+        api.notify({ kind: 'prayer', prayer_id: id }).catch(() => {});
+        toast('Sujet déposé : la FI va prier avec vous 🙏');
+      },
+    });
+  }
+
+  // ───────────────────────── Verset de la semaine ─────────────────────────
+  const mondayOf = d => isoDate(startOfWeek(d));
+  const currentVerse = () => state.verses.filter(v => v.week_start <= isoDate(new Date())).sort((a, b) => b.week_start.localeCompare(a.week_start))[0] || null;
+  function verseCard() {
+    const v = currentVerse();
+    const edit = can('manage_documents') ? '<button class="row-btn" data-verse-edit>✎ Choisir le verset</button>' : '';
+    if (!v) return edit ? `<div class="verse-card empty"><span>📖 Verset de la semaine</span><p>Aucun verset choisi pour cette semaine.</p>${edit}</div>` : '';
+    return `<div class="verse-card"><span>📖 Verset de la semaine</span><blockquote>« ${esc(v.verse_text)} »</blockquote><cite>${esc(v.reference)}</cite>${edit}</div>`;
+  }
+  function verseForm() {
+    const week = mondayOf(new Date());
+    const v = state.verses.find(x => x.week_start === week) || {};
+    openForm({
+      title: 'Verset de la semaine',
+      fields: [
+        { name: 'week_start', label: 'Semaine du (lundi)', type: 'date', value: v.week_start || week, required: true },
+        { name: 'reference', label: 'Référence', value: v.reference, required: true, maxlength: 60, placeholder: 'Ex. Philippiens 4:6' },
+        { name: 'verse_text', label: 'Texte du verset', type: 'textarea', rows: 4, value: v.verse_text, required: true, maxlength: 600 },
+      ],
+      onSubmit: async d => {
+        const monday = mondayOf(parseDay(d.week_start));
+        await api.saveVerse({ week_start: monday, reference: d.reference, verse_text: d.verse_text });
+        toast(monday === week ? 'Verset de la semaine publié : chacun le recevra en notification lundi matin.' : 'Verset enregistré pour cette semaine-là.');
+      },
+    });
+  }
+
+  // ───────────────────────── Disponibilités ─────────────────────────
+  const AVAIL = { yes: ['✓', 'Disponible'], maybe: ['?', 'Peut-être'], no: ['✕', 'Indisponible'] };
+  const myAvailability = eventId => state.availability.find(a => a.event_id === eventId && a.user_id === state.userId)?.answer || null;
+  const availabilityOf = (eventId, uid) => state.availability.find(a => a.event_id === eventId && a.user_id === uid)?.answer || null;
+  const pollEvents = () => upcoming().filter(e => eventDate(e) - Date.now() < 42 * 864e5 && ['rencontre', 'priere', 'jeune', 'sortie'].includes(kindOf(e)));
+  function renderAvailability() {
+    const box = $('#availabilityBox');
+    if (!box) return;
+    const evs = pollEvents();
+    const missing = evs.filter(e => !myAvailability(e.id)).length;
+    $('#availTag').textContent = missing ? `${missing} date${missing > 1 ? 's' : ''} sans réponse` : 'À jour ✓';
+    $('#availTag').className = `tag ${missing ? 'orange' : 'green'}`;
+    box.innerHTML = evs.map(e => {
+      const mine = myAvailability(e.id);
+      const team = can('manage_events') ? (() => {
+        const counts = { yes: 0, maybe: 0, no: 0 };
+        state.availability.filter(a => a.event_id === e.id).forEach(a => { counts[a.answer]++; });
+        return `<span class="avail-sum" title="Réponses de la FI">✓${counts.yes} ?${counts.maybe} ✕${counts.no}</span>`;
+      })() : '';
+      return `<div class="avail-row"><div><b>${esc(fmtDayMonth(eventDate(e)))}</b> <span>${esc(e.title)}</span>${team}</div><div class="avail-btns" role="group" aria-label="Ma disponibilité">`
+        + Object.entries(AVAIL).map(([k, [icon, label]]) => `<button class="avail-btn ${k} ${mine === k ? 'on' : ''}" data-avail="${esc(e.id)}:${k}" aria-pressed="${mine === k}" title="${label}">${icon}</button>`).join('')
+        + '</div></div>';
+    }).join('') || '<p class="sub" style="margin:0">Aucune date dans les 6 prochaines semaines.</p>';
+  }
+
+  // ───────────────────────── Anniversaires ─────────────────────────
+  const daysUntilBirthday = mmdd => {
+    const t = startOfToday();
+    const [m, d] = mmdd.split('-').map(Number);
+    let next = new Date(t.getFullYear(), m - 1, d);
+    if (next < t) next = new Date(t.getFullYear() + 1, m - 1, d);
+    return Math.round((next - t) / 864e5);
+  };
+  function birthdaysCard() {
+    const soon = state.birthdays.map(b => ({ ...b, n: daysUntilBirthday(b.birth_day) })).filter(b => b.n <= 14).sort((a, b) => a.n - b.n);
+    if (!soon.length) return '';
+    return `<div class="panel birthday-card"><div class="panel-head"><div class="panel-title">🎂 Anniversaires</div></div>${soon.map(b => {
+      const [m, d] = b.birth_day.split('-').map(Number);
+      const when = b.n === 0 ? '<span class="due today">Aujourd’hui 🎉</span>' : b.n === 1 ? '<span class="due soon">Demain</span>' : `<small>${esc(fmtLongDay(new Date(2000, m - 1, d)))} · dans ${b.n} jours</small>`;
+      return `<div class="attendance-person">${avatar(b.display_name, b.member_id)}<b style="font-size:12px">${esc(b.display_name)}${b.mine ? ' · vous' : ''}</b><span class="spacer"></span>${when}</div>`;
+    }).join('')}</div>`;
+  }
+  const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  function birthdayFields(value) {
+    const [m, d] = (value || '-').split('-');
+    return [
+      { name: 'bday_day', label: 'Anniversaire : jour', type: 'select', value: d ? String(Number(d)) : '', options: [['', '—'], ...[...Array(31)].map((_, i) => [String(i + 1), String(i + 1)])] },
+      { name: 'bday_month', label: 'Mois', type: 'select', value: m ? String(Number(m)) : '', options: [['', '—'], ...MONTH_NAMES.map((n, i) => [String(i + 1), n])],
+        hint: 'Facultatif · jour et mois seulement, jamais l’année. Visible par la FI pour lui souhaiter.' },
+    ];
+  }
+  const birthdayValue = d => (d.bday_day && d.bday_month ? `${pad(Number(d.bday_month))}-${pad(Number(d.bday_day))}` : null);
+  function myBirthdayForm() {
+    const mine = state.birthdays.find(b => b.mine);
+    openForm({
+      title: 'Mon anniversaire',
+      fields: birthdayFields(mine?.birth_day),
+      onSubmit: async d => {
+        const ok = await api.setMyBirthday(birthdayValue(d));
+        if (!ok) throw new Error('Votre compte n’est relié à aucune fiche membre : demandez à un administrateur de la relier.');
+        toast('Anniversaire enregistré 🎂');
+      },
+    });
+  }
+
+  // ───────────────────────── Parcours d'accueil des nouveaux ─────────────────────────
+  const WELCOME = {
+    contact: ['Premier contact', '👋'],
+    tutor: ['Tuteur attribué', '🤝'],
+    outing: ['Première sortie', '☀'],
+    integrated: ['Intégré', '🌱'],
+  };
+  const WELCOME_ORDER = Object.keys(WELCOME);
+  function welcomeCard() {
+    if (!can('manage_members')) return '';
+    const list = state.members.filter(m => m.welcome_stage && m.welcome_stage !== 'integrated');
+    const steps = m => WELCOME_ORDER.map((k, i) => `<span class="wstep ${WELCOME_ORDER.indexOf(m.welcome_stage) >= i ? 'done' : ''}" title="${WELCOME[k][0]}">${WELCOME[k][1]}</span>`).join('');
+    return `<div class="panel welcome-card"><div class="panel-head"><div class="panel-title">🌱 Parcours d’accueil</div><button class="text-link" data-perm="manage_members" data-welcome-new>＋ Nouveau venu</button></div>`
+      + (list.map(m => {
+        const next = WELCOME_ORDER[WELCOME_ORDER.indexOf(m.welcome_stage) + 1];
+        return `<div class="welcome-row"><div><b>${esc(m.display_name)}</b><small>${esc(WELCOME[m.welcome_stage][0])}${m.welcome_started ? ` · depuis le ${esc(fmtDayMonth(parseDay(m.welcome_started)))}` : ''} · tuteur : ${esc(m.tutor_user_id ? personName(m.tutor_user_id) : 'à attribuer')}</small><div class="wsteps">${steps(m)}</div></div>`
+          + `<button class="row-btn ok" data-welcome-next="${esc(m.id)}">${esc(WELCOME[next][1])} ${esc(WELCOME[next][0])} →</button></div>`;
+      }).join('') || '<p class="sub" style="margin:0">Aucun nouveau en cours d’accueil. Ajoutez un nouveau venu pour suivre ses premiers pas.</p>')
+      + '</div>';
+  }
+  async function advanceWelcome(m) {
+    const next = WELCOME_ORDER[WELCOME_ORDER.indexOf(m.welcome_stage) + 1];
+    if (!next) return;
+    if (next === 'tutor' && !m.tutor_user_id) { toast('Choisissez d’abord son tuteur.'); memberForm(m); return; }
+    const owner = m.tutor_user_id || state.userId;
+    const due = n => isoDate(new Date(Date.now() + n * 864e5));
+    await api.save('fi_members', { id: m.id, welcome_stage: next });
+    if (can('manage_followups')) {
+      if (next === 'tutor') await api.save('follow_ups', { contact_label: m.display_name.slice(0, 60), next_action: 'Premier échange avec son tuteur : faire connaissance, présenter la FI.', owner_user_id: owner, due_at: due(7), status: 'open' });
+      if (next === 'outing') {
+        const outing = upcoming().find(e => kindOf(e) === 'sortie');
+        await api.save('follow_ups', { contact_label: m.display_name.slice(0, 60), next_action: `L’inviter à la prochaine sortie${outing ? ` (${fmtLongDay(eventDate(outing))})` : ''}.`, owner_user_id: owner, due_at: outing ? isoDate(new Date(eventDate(outing) - 3 * 864e5)) : due(14), status: 'open' });
+      }
+    }
+    toast(next === 'integrated' ? `${m.display_name} est intégré(e) à la FI 🌱 Merci à son tuteur !` : `Étape « ${WELCOME[next][0]} » : un suivi a été créé pour le tuteur.`);
+  }
+  function newcomerForm() {
+    openForm({
+      title: 'Nouveau venu',
+      fields: [
+        { name: 'display_name', label: 'Prénom (et initiale)', required: true, maxlength: 80 },
+        { name: 'tutor_user_id', label: 'Tuteur', type: 'select', value: '', options: peopleOptions('À attribuer') },
+        { name: 'availability', label: 'Disponibilité générale', maxlength: 80, placeholder: 'Mardi soir…' },
+      ],
+      onSubmit: async d => {
+        const id = await api.save('fi_members', { display_name: d.display_name, status: 'active', availability: nn(d.availability), tutor_user_id: nn(d.tutor_user_id),
+          welcome_stage: d.tutor_user_id ? 'tutor' : 'contact', welcome_started: isoDate(new Date()) });
+        if (can('manage_followups')) await api.save('follow_ups', { contact_label: d.display_name.slice(0, 60), next_action: 'Prendre des nouvelles après sa première visite.', owner_user_id: nn(d.tutor_user_id) || state.userId, due_at: isoDate(new Date(Date.now() + 2 * 864e5)), status: 'open' });
+        toast('Nouveau venu ajouté : son parcours d’accueil commence 👋');
+        return id;
+      },
+    });
+  }
+
+  // ───────────────────────── Synthèse par l'IA (facultative) ─────────────────────────
+  async function aiSummary(d) {
+    if (!LIVE) { toast('Démonstration : la synthèse IA est disponible une fois connecté (clé à configurer).'); return; }
+    if (!confirm('Le texte de ce compte rendu va être envoyé à Claude (Anthropic) pour en faire des fiches. Continuer ?')) return;
+    toast('Synthèse en cours…');
+    try {
+      const r = await invokeFn('summarize-document', { document_id: d.id });
+      toast(`Synthèse IA prête : ${r.cards} fiches ✨`);
+      await refresh();
+    } catch (err) { toast(friendlyError(err)); }
   }
 
   // ───────────────────────── Statistiques ─────────────────────────
@@ -2274,7 +2552,7 @@
   function renderAll() {
     renderFilterOptions();
     if (!ui.calendar.layout) ui.calendar.layout = 'list';
-    renderDashboard(); renderMembers(); renderAttendance(); renderFollowups(); renderCalendar(); renderTasks(); renderServices(); renderDocuments(); renderGuide(); renderSongs(); renderMoments(); renderAdmin();
+    renderDashboard(); renderMembers(); renderAttendance(); renderFollowups(); renderCalendar(); renderTasks(); renderServices(); renderDocuments(); renderGuide(); renderSongs(); renderMoments(); renderPrayers(); renderAvailability(); renderAdmin();
     renderStats(); renderAccount(); renderDatalists();
     applyRoleUI();
     decorate();
@@ -2381,12 +2659,15 @@
         { name: 'availability', label: 'Disponibilité générale', value: m.availability, maxlength: 80, placeholder: 'Mardi soir · Week-end' },
         { name: 'status', label: 'Statut', type: 'select', value: m.status || 'active', options: Object.entries(MEMBER_STATUS) },
         { name: 'tutor_user_id', label: 'Tuteur', type: 'select', value: m.tutor_user_id || '', options: peopleOptions('Aucun'), hint: 'Le responsable qui accompagne ce membre et prend de ses nouvelles.' },
+        { name: 'welcome_stage', label: 'Parcours d’accueil', type: 'select', value: m.welcome_stage || '', options: [['', 'Non concerné(e)'], ...Object.entries(WELCOME).map(([k, [l, i]]) => [k, `${i} ${l}`])] },
+        ...birthdayFields(m.birth_day),
         { name: 'photo', label: 'Photo de profil', type: 'photo', value: Boolean(m.id && state.photoUrls[m.id]), preview: avatar(m.display_name || '?', m.id, 'big'), hint: 'Uniquement avec l’accord de la personne. L’image est recadrée et allégée avant envoi.' },
       ],
       onSubmit: async d => {
         const twin = state.members.find(x => x.id !== m.id && norm(x.display_name) === norm(d.display_name));
         if (twin && !confirm(`Un membre s’appelle déjà « ${twin.display_name} ». Enregistrer quand même ?`)) throw new Error('Enregistrement annulé : nom déjà utilisé.');
-        const id = await api.save('fi_members', { id: m.id, display_name: d.display_name, availability: nn(d.availability), status: d.status, tutor_user_id: nn(d.tutor_user_id) });
+        const id = await api.save('fi_members', { id: m.id, display_name: d.display_name, availability: nn(d.availability), status: d.status, tutor_user_id: nn(d.tutor_user_id),
+          birth_day: birthdayValue(d), welcome_stage: nn(d.welcome_stage), ...(d.welcome_stage && !m.welcome_started ? { welcome_started: isoDate(new Date()) } : {}) });
         if (d.photo && d.photo.size) await api.setPhoto(id, await resizePhoto(d.photo));
         else if (d.remove_photo) await api.setPhoto(id, null);
       },
@@ -2545,7 +2826,8 @@
         { name: 'name', label: 'Nom du rôle', value: r.name, required: true, maxlength: 40, placeholder: 'Ex. Équipe louange, Accueil, Intercession…' },
         { name: 'color', label: 'Couleur', type: 'swatches', value: r.color || ROLE_SWATCHES[3] },
         { name: 'permissions', label: 'Permissions', type: 'checklist', value: r.permissions || [],
-          options: Object.entries(PERMS).map(([k, [label, desc]]) => ({ value: k, label, desc })),
+          options: Object.entries(PERMS).map(([k, [label, desc]]) => ({ value: k, label, desc,
+            disabled: k === 'manage_attendance' && !ATTENDANCE_ROLES.includes(r.system_key) })),
           hint: 'Sans aucune permission, le rôle donne accès à l’espace membre : ses événements, ses tâches, son compte.' },
       ],
       onSubmit: d => {
@@ -2606,6 +2888,20 @@
     else if (ds.addSvc) serviceForm({}, ds.addSvc);
     else if (ds.editSvc) serviceForm(state.services.find(x => x.id === ds.editSvc));
     else if (ds.editGuide) guideForm(ds.editGuide);
+    else if (ds.pray) { const p = state.prayers.find(x => x.id === ds.pray); if (p) { if (!p.i_prayed) celebrate(t); act(() => api.togglePray(p), p.i_prayed ? null : 'Merci d’avoir prié 🙏'); } }
+    else if (ds.prayerAnswered) {
+      const note = prompt('Prière exaucée ✨ Un mot pour la FI ? (facultatif)', '');
+      if (note !== null) { celebrate(t); act(() => api.answerPrayer(ds.prayerAnswered, note.slice(0, 300)), 'Gloire à Dieu ! La FI le saura ✨'); }
+    }
+    else if (ds.prayerRemove) { if (confirm('Retirer ce sujet de prière ?')) act(() => api.removePrayer(ds.prayerRemove), 'Sujet retiré.'); }
+    else if (ds.verseEdit !== undefined) verseForm();
+    else if (ds.avail) {
+      const [evId, ans] = ds.avail.split(':');
+      act(() => api.setAvailability(evId, myAvailability(evId) === ans ? null : ans));
+    }
+    else if (ds.welcomeNew !== undefined) newcomerForm();
+    else if (ds.welcomeNext) { const m = state.members.find(x => x.id === ds.welcomeNext); if (m) act(() => advanceWelcome(m)); }
+    else if (ds.docAi) { const d = state.documents.find(x => x.id === ds.docAi); if (d) aiSummary(d); }
     else if (ds.guideDeck !== undefined) { const p = guidePages().filter(x => !ds.guideDeck || x.slug === ds.guideDeck); openDeck(ds.guideDeck ? p[0]?.title || 'Guide' : 'Guide de la FI', guideCards(p)); }
     else if (ds.deckFlip !== undefined) { deck.flipped = !deck.flipped; redrawDeck(); }
     else if (ds.deckNext !== undefined) deckMove(1);
@@ -2746,7 +3042,7 @@
       application: 'FI space', version: 1, exportedAt: new Date().toISOString(), organisation: state.orgName,
       roles: state.roles, comptes: state.people, membres: strip(state.members), evenements: state.events,
       participants: state.participants, presences: state.attendance, suivis: state.followups, taches: state.tasks,
-      documents: state.documents.map(({ data_url, ...others }) => others), services: state.services, guide: state.guide, chants: state.songs, listes_de_chants: state.setlists, souvenirs: state.moments, medias: state.moments_media.map(({ file_path, ...m }) => m),
+      documents: state.documents.map(({ data_url, ...others }) => others), sujets_de_priere: state.prayers, versets: state.verses, disponibilites: state.availability, services: state.services, guide: state.guide, chants: state.songs, listes_de_chants: state.setlists, souvenirs: state.moments, medias: state.moments_media.map(({ file_path, ...m }) => m),
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -2779,7 +3075,7 @@
   $('#subscribeCal2').onclick = () => subscribeForm();
   $('#exportCsv').onclick = () => exportAttendanceCsv();
   // Tri et filtres : chaque contrôle porte data-ui="vue.clé".
-  const VIEW_RENDER = { members: renderMembers, attendance: renderAttendance, followups: renderFollowups, calendar: renderCalendar, tasks: renderTasks, services: renderServices, documents: renderDocuments, guide: renderGuide, songs: renderSongs, moments: renderMoments, admin: renderAdmin };
+  const VIEW_RENDER = { members: renderMembers, attendance: renderAttendance, followups: renderFollowups, calendar: renderCalendar, tasks: renderTasks, services: renderServices, documents: renderDocuments, guide: renderGuide, songs: renderSongs, moments: renderMoments, prayers: renderPrayers, admin: renderAdmin };
   const onFilter = e => {
     const el = e.target.closest?.('[data-ui]');
     if (!el) return;
@@ -2801,6 +3097,16 @@
   $('#addSlots').onclick = () => slotsForm();
   $('#fairBtn').onclick = () => fairForm();
   $('#addSong').onclick = () => songForm();
+  $('#addPrayer').onclick = () => prayerForm();
+  $('#myBirthday').onclick = () => myBirthdayForm();
+  $('#pollBtn').onclick = () => {
+    const evs = pollEvents();
+    if (!evs.length) { toast('Aucune date à venir dans les 6 prochaines semaines.'); return; }
+    if (!confirm(`Demander à toute la FI ses disponibilités pour les ${evs.length} prochaines dates ?`)) return;
+    api.notify({ kind: 'availability', from: isoDate(eventDate(evs[0])), to: isoDate(eventDate(evs[evs.length - 1])) })
+      .then(r => toast(r.demo ? 'Démonstration : aucune notification envoyée.' : `Demande envoyée (${r.sent} notification${r.sent > 1 ? 's' : ''}).`))
+      .catch(err => toast(friendlyError(err)));
+  };
   $('#addMoment').onclick = () => momentForm();
   $('#songsSetlist').onclick = () => {
     const next = upcoming().find(e => setlistOf(e.id).length);
@@ -2979,7 +3285,7 @@
       liveTimer = setTimeout(() => { if ($('#modal').open) later(); else refresh(); }, 900);
     };
     liveChannel = sb.channel(`fi-${state.orgId}`);
-    ['fi_events', 'event_services', 'tasks', 'fi_documents', 'fi_songs', 'event_songs', 'fi_moments', 'fi_moment_media'].forEach(table =>
+    ['fi_events', 'event_services', 'tasks', 'fi_documents', 'fi_songs', 'event_songs', 'fi_moments', 'fi_moment_media', 'prayer_marks', 'fi_verses', 'event_availability'].forEach(table =>
       liveChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `organization_id=eq.${state.orgId}` }, later));
     liveChannel.subscribe();
   }

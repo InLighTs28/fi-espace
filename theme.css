@@ -376,3 +376,23 @@ body.still #role{display:none!important}
 @media(max-width:760px){.cal-grid.week{grid-template-columns:1fr}.cal-grid.week .cg-head{display:none}.cal-grid.week .cg-cell{min-height:0}.cal-grid:not(.week) .chip-svc,.cal-grid:not(.week) .chip-flags{display:none}.cg-cell{min-height:70px}.cal-chip{font-size:9.5px}}
 .fair-list{display:grid;gap:6px;max-height:45vh;overflow:auto;font-size:12.5px}.fair-list>div{padding:6px 8px;background:#f8f6ef;border-radius:8px}
 .device-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+
+/* Verset, mur de prière, disponibilités, anniversaires, accueil */
+.verse-card{position:relative;margin:-6px 0 18px;padding:18px 22px;border-radius:16px;background:linear-gradient(120deg,#fff7e3,#fffdf6 60%,#eef6f1);border:1px solid #ecd49a;box-shadow:var(--shadow)}
+.verse-card span{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#8a5a00}
+.verse-card blockquote{margin:8px 0 4px;font:600 16px/1.55 Manrope,sans-serif;color:#22302a}.verse-card cite{font-size:12px;color:#6b5a2b;font-style:normal;font-weight:700}
+.verse-card .row-btn{position:absolute;top:12px;right:12px}.verse-card.empty p{margin:6px 0 0;color:var(--muted);font-size:12px}
+.prayer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.prayer-card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
+.prayer-card.answered{background:linear-gradient(140deg,#fffaf0,#fff3d6);border-color:#ecd49a}
+.prayer-body{margin:0;font-size:14px;line-height:1.55}.prayer-card small{color:var(--muted);font-size:11px}
+.prayer-answer{margin:0;font-size:12.5px;color:#8a5a00;font-weight:600}.prayer-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+.avail-panel{margin-bottom:16px}.avail-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.avail-row:last-child{border-bottom:0}.avail-row span{color:#4e5c53}.avail-sum{margin-left:8px;font-size:11px;color:var(--muted);white-space:nowrap}
+.avail-btns{display:flex;gap:4px;flex-shrink:0}.avail-btn{width:34px;height:30px;border-radius:8px;border:1px solid var(--line);background:#fff;font-weight:700;cursor:pointer}
+.avail-btn.yes.on{background:#0f7a55;color:#fff;border-color:#0f7a55}.avail-btn.maybe.on{background:#f0b429;color:#3b2a00;border-color:#f0b429}.avail-btn.no.on{background:#c4573a;color:#fff;border-color:#c4573a}
+.dash-extras{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:17px;margin-top:17px}.dash-extras:empty{display:none}
+.welcome-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)}.welcome-row:last-child{border-bottom:0}
+.welcome-row small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.wsteps{display:flex;gap:4px;margin-top:6px}
+.wstep{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#eef0ec;font-size:13px;opacity:.45}.wstep.done{opacity:1;background:#e4f3ec}
+@media(max-width:650px){.avail-row{flex-wrap:wrap}.welcome-row{flex-wrap:wrap}}

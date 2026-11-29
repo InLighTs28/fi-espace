@@ -1,7 +1,7 @@
 {
   "name": "fi-espace-desktop",
   "productName": "FI space",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "FI space — coordination de la FI (application de bureau)",
   "main": "main.js",
   "private": true,

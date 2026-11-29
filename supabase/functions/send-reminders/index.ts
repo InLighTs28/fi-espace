@@ -14,7 +14,10 @@
 //     - { organization_id, kind: "service_new", service_ids } → « vous êtes programmé » aux personnes concernées (gérer le planning) ;
 //     - { organization_id, kind: "moment", moment_id }   → nouveau souvenir partagé (auteur du souvenir) ;
 //     - { organization_id, kind: "document", document_id } → nouveau compte rendu (gérer les documents) ;
-//     - { organization_id, kind: "push_test" }           → notification d'essai sur ses propres appareils.
+//     - { organization_id, kind: "push_test" }           → notification d'essai sur ses propres appareils ;
+//     - { organization_id, kind: "prayer", prayer_id }   → nouveau sujet de prière (auteur du sujet) ;
+//     - { organization_id, kind: "availability", from, to } → demande de disponibilités (gérer le planning).
+//  Automatique aussi : verset de la semaine (lundi 8 h) et anniversaires du jour (8 h).
 //
 // Canaux : notification sur chaque appareil (Web Push, préférences par appareil) et e-mail (si Resend est configuré).
 // Secrets : lus dans l'environnement, sinon dans le coffre Supabase (fonction server_secret, réservée au serveur).
@@ -67,7 +70,8 @@ async function ensureVapid() {
 }
 // Catégorie de préférence (réglée sur chaque appareil) pour chaque type de message.
 const CATEGORY: Record<string, string> = { event: "events", manual: "events", digest: "events", task: "tasks", followup: "tasks",
-  service_ask: "services", service_due: "services", service_new: "services", document: "documents", moment: "moments", test: "services" };
+  service_ask: "services", service_due: "services", service_new: "services", document: "documents", moment: "moments", test: "services",
+  prayer: "prayers", verse: "community", birthday: "community", availability: "services" };
 type PushMsg = { title: string; body: string; tag?: string; url?: string };
 async function pushTo(orgId: string, userId: string, kind: string, msg: PushMsg) {
   const { data: subs } = await admin.from("push_subscriptions").select("id,endpoint,p256dh,auth_key,prefs").eq("user_id", userId).eq("organization_id", orgId);
@@ -194,7 +198,7 @@ ${ev.notes ? `<p style="margin:12px 0 0;color:#5d6862">${esc(ev.notes)}</p>` : "
 
 // ───────── Envois automatiques pour une organisation ─────────
 async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
-  const stats = { events: 0, services: 0, tasks: 0, followups: 0, digests: 0 };
+  const stats = { events: 0, services: 0, tasks: 0, followups: 0, digests: 0, verses: 0, birthdays: 0 };
   const people = await loadPeople(org.id);
   if (!people.length) return stats;
   const prefs = await loadPrefs(org.id);
@@ -240,6 +244,25 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
       const body = `<p style="margin:0 0 14px">Rappel : demain, vous assurez <b>${esc(label)}</b>. Merci pour votre service 🙏</p>${details}`;
       if (await sendOnce(org.id, "service_due", `${s.id}:${s.assigned_to}`, s.assigned_to, `Demain : ${label} — ${ev.title}`, layout("Votre service de demain", body, org.name),
         { title: `⭐ Demain : ${label}`, body: `${ev.title} — ${fmtWhen(ev.starts_at)}`, tag: `svc-due-${s.id}` })) stats.services++;
+    }
+  }
+
+  // Verset de la semaine (lundi à partir de 8 h) et anniversaires du jour (à partir de 8 h).
+  const clock = nowParts();
+  if (clock.hour >= 8) {
+    if (clock.weekday === "Mon") {
+      const { data: verse } = await sb.from("fi_verses").select("reference,verse_text").eq("organization_id", org.id).eq("week_start", today).maybeSingle();
+      if (verse) for (const p of people) {
+        if (await sendOnce(org.id, "verse", today, p.user_id, `Verset de la semaine : ${verse.reference}`, null,
+          { title: `📖 Verset de la semaine — ${verse.reference}`, body: verse.verse_text.slice(0, 180), tag: "verse" })) stats.verses++;
+      }
+    }
+    const { data: bdays } = await sb.from("fi_members").select("id,display_name,user_id").eq("organization_id", org.id).eq("birth_day", today.slice(5)).neq("status", "former");
+    for (const b of bdays ?? []) for (const p of people) {
+      const self = p.user_id === b.user_id;
+      if (await sendOnce(org.id, "birthday", `${b.id}:${today.slice(0, 4)}`, p.user_id, "Anniversaire", null, self
+        ? { title: "🎂 Joyeux anniversaire !", body: "Toute la FI pense à vous aujourd'hui 🙏", tag: `bday-${b.id}` }
+        : { title: `🎂 C'est l'anniversaire de ${b.display_name}`, body: "Pensez à lui souhaiter !", tag: `bday-${b.id}` })) stats.birthdays++;
     }
   }
 
@@ -365,6 +388,31 @@ Deno.serve(async (req) => {
         if (await sendOnce(orgId, "service_new", `${s.id}:${s.assigned_to}`, s.assigned_to!, `À confirmer : ${label} — ${ev.title}`, html,
           { title: `🙏 Vous êtes programmé : ${label}`, body: `${ev.title} — ${fmtWhen(ev.starts_at)}. Touchez pour confirmer.`, tag: `svc-${s.id}` })) sent++;
       }
+      return reply(200, { ok: true, sent });
+    }
+    if (body.kind === "prayer") {
+      const id = String(body.prayer_id ?? "");
+      if (!UUID_RE.test(id)) return reply(400, { error: "Sujet invalide" });
+      const { data: p } = await admin.from("prayer_requests").select("id,body,anonymous,visibility,created_by").eq("id", id).eq("organization_id", orgId).single();
+      if (!p || p.created_by !== who.user.id) return reply(403, { error: "Accès refusé" });
+      const people = await loadPeople(orgId);
+      const targets = p.visibility === "all" ? people : people.filter((x) => hasP(x, "view_all_events") || hasP(x, "manage_events"));
+      const author = p.anonymous ? "Un membre" : (people.find((x) => x.user_id === who.user.id)?.display_name ?? "Un membre");
+      const msg = { title: "🕯 Nouveau sujet de prière", body: `${author} : « ${p.body.slice(0, 120)}${p.body.length > 120 ? "…" : ""} »`, tag: `prayer-${p.id}` };
+      let sent = 0;
+      for (const x of targets) if (x.user_id !== who.user.id && await sendOnce(orgId, "prayer", p.id, x.user_id, msg.title, null, msg)) sent++;
+      return reply(200, { ok: true, sent });
+    }
+    if (body.kind === "availability") {
+      const { data: allowed } = await asCaller.rpc("has_perm", { target_org: orgId, perm: "manage_events" });
+      if (allowed !== true) return reply(403, { error: "Votre rôle ne permet pas de demander les disponibilités" });
+      const from = String(body.from ?? ""); const to = String(body.to ?? "");
+      const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+      if (!ISO_DAY.test(from) || !ISO_DAY.test(to)) return reply(400, { error: "Période invalide" });
+      const people = await loadPeople(orgId);
+      const msg = { title: "📋 Vos disponibilités", body: `Indiquez vos disponibilités du ${fmtDay(from)} au ${fmtDay(to)} dans FI space (Programme).`, tag: "availability" };
+      let sent = 0;
+      for (const x of people) if (x.user_id !== who.user.id && await sendOnce(orgId, "availability", `${from}:${to}:${new Date().toISOString().slice(0, 10)}`, x.user_id, msg.title, null, msg)) sent++;
       return reply(200, { ok: true, sent });
     }
     if (body.kind === "moment" || body.kind === "document") {

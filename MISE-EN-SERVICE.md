@@ -61,3 +61,14 @@ Se connecter sur le site → **Administration → Inviter une personne** : d’a
 - Chaque personne active les notifications sur chacun de ses appareils dans **Mon compte → Notifications sur mes appareils**
   (sur iPhone : ajouter d’abord FI space à l’écran d’accueil). Les e-mails s’ajoutent dès que Resend est configuré.
 - Stockage gratuit Supabase : 1 Go au total (photos allégées automatiquement ; vidéos jusqu’à 50 Mo chacune).
+
+## Synthèse IA des comptes rendus (facultatif, migration 011)
+
+- Bouton « 🤖 Synthèse IA » sur un document importé en Word / PDF : fiches rédigées par Claude (Anthropic).
+- Nécessite une clé API Anthropic (payante, à votre nom) rangée dans le coffre Supabase :
+  `select vault.create_secret('<clé>', 'anthropic_api_key');` — sans clé, les fiches automatiques restent utilisées.
+- Le texte du compte rendu est alors envoyé à Anthropic : l'appli le demande à chaque fois.
+
+## Pointage des présences
+
+- Réservé aux rôles **Pilote FI**, **Copilote FI** et **Responsable FI** (contrôlé par la base : aucun autre rôle ne peut recevoir ce droit).

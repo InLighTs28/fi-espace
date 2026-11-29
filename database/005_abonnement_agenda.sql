@@ -1,4 +1,4 @@
--- FI Espace V1 — 005 : abonnement d'agenda personnel (iPhone, Android, Google Agenda, Outlook).
+-- FI space V1 — 005 : abonnement d'agenda personnel (iPhone, Android, Google Agenda, Outlook).
 -- Chaque compte peut obtenir un lien secret ; l'agenda du téléphone l'interroge régulièrement et affiche
 -- automatiquement les événements que ce compte a le droit de voir. À appliquer APRÈS 004. Ré-exécutable.
 

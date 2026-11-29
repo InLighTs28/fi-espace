@@ -1,10 +1,10 @@
-# FI espace — fiches des stores (prêtes à copier)
+# FI space — fiches des stores (prêtes à copier)
 
 Visuels : `store/captures/` (téléphone 1290×2796, tablette 2064×2752, ordinateur 2880×1800), `store/banniere-google-play-1024x500.png`, icône `icons/icon-1024.png` (512 px : `icons/icon-512.png`). Données affichées sur les captures : **fictives**.
 
 | Information | Valeur |
 |---|---|
-| Nom de l’application | FI espace |
+| Nom de l’application | FI space |
 | Identifiant (Android / iOS) | `fr.fiespace.app` |
 | Catégorie | Productivité (Google Play, App Store, Microsoft Store) |
 | Langue | Français |
@@ -25,7 +25,7 @@ Visuels : `store/captures/` (téléphone 1290×2796, tablette 2064×2752, ordina
 > FI,famille d'impact,église,planning,agenda,rencontres,missions,suivi,présences,communauté
 
 **Description complète** :
-> FI espace aide les familles d’impact (FI) à rester unies et organisées.
+> FI space aide les familles d’impact (FI) à rester unies et organisées.
 >
 > POUR CHAQUE MEMBRE
 > • Votre prochain rendez-vous en un coup d’œil : date, heure, lieu, compte à rebours.
@@ -43,7 +43,7 @@ Visuels : `store/captures/` (téléphone 1290×2796, tablette 2064×2752, ordina
 > RESPECT DE LA VIE PRIVÉE
 > Accès sur invitation uniquement. Aucune publicité, aucun traçage. Seules les informations utiles à l’organisation sont enregistrées.
 >
-> FI espace s’utilise avec un compte fourni par l’administrateur de votre FI.
+> FI space s’utilise avec un compte fourni par l’administrateur de votre FI.
 
 **Notes pour la vérification (App Store / Google Play)** : l’application est réservée aux personnes invitées. Fournir aux vérificateurs un **compte de test** (créé dans Supabase, rôle Membre + données d’exemple) : adresse et mot de passe dans le champ « Informations de connexion pour la vérification ».
 

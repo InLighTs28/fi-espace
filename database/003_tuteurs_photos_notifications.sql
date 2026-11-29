@@ -1,4 +1,4 @@
--- FI Espace V1 — 003 : tuteurs, photos de profil, préférences et journal des rappels e-mail.
+-- FI space V1 — 003 : tuteurs, photos de profil, préférences et journal des rappels e-mail.
 -- À appliquer APRÈS 002, dans Supabase → SQL Editor. Ré-exécutable.
 
 -- 1) « Référent » devient « tuteur ».

@@ -1,4 +1,4 @@
--- FI Espace — vérification des droits (RLS + triggers), après les migrations 001 à 005.
+-- FI space — vérification des droits (RLS + triggers), après les migrations 001 à 008.
 -- Utilisation : Supabase → SQL Editor, coller ce fichier et exécuter.
 -- Tout se passe dans une transaction annulée à la fin (ROLLBACK) : rien n'est conservé.
 -- Le script s'arrête sur la première erreur « ÉCHEC : … ». Sinon la dernière ligne affiche « TOUS LES TESTS RLS SONT PASSÉS ».
@@ -517,6 +517,105 @@ begin
     raise exception 'ÉCHEC : le responsable voit les documents d''une autre FI'; end if;
 end $$;
 reset role;
+
+-- ───────── Services, guide et agenda (migration 008) ─────────
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare st text; nm text;
+begin
+  insert into public.event_services (id, organization_id, event_id, service, assigned_to, status) values
+    ('5e000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-0000000000aa', 'e1000000-0000-4000-8000-000000000001', 'conduite_priere', 'a0000000-0000-4000-8000-000000000008', 'confirmed'),
+    ('5e000000-0000-4000-8000-000000000002', 'aa000000-0000-4000-8000-0000000000aa', 'e1000000-0000-4000-8000-000000000001', 'conduite_fi', null, 'pending'),
+    ('5e000000-0000-4000-8000-000000000003', 'aa000000-0000-4000-8000-0000000000aa', 'e1000000-0000-4000-8000-000000000001', 'louange', 'a0000000-0000-4000-8000-000000000004', 'pending'),
+    ('5e000000-0000-4000-8000-000000000004', 'aa000000-0000-4000-8000-0000000000aa', 'e1000000-0000-4000-8000-000000000002', 'accueil', 'a0000000-0000-4000-8000-000000000004', 'pending');
+  select status, assignee_name into st, nm from public.event_services where id = '5e000000-0000-4000-8000-000000000001';
+  if st <> 'pending' then raise exception 'ÉCHEC : un service attribué à quelqu''un d''autre doit attendre sa confirmation'; end if;
+  if nm is distinct from 'Membre A1' then raise exception 'ÉCHEC : nom de la personne non renseigné (vu : %)', nm; end if;
+  begin
+    insert into public.event_services (organization_id, event_id, service, assigned_to)
+      values ('aa000000-0000-4000-8000-0000000000aa', 'e1000000-0000-4000-8000-000000000001', 'accueil', 'a0000000-0000-4000-8000-000000000005');
+    raise exception 'ÉCHEC : service confié à un compte d''une autre FI';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  begin
+    insert into public.event_services (organization_id, event_id, service)
+      values ('aa000000-0000-4000-8000-0000000000aa', 'e2000000-0000-4000-8000-000000000001', 'accueil');
+    raise exception 'ÉCHEC : service rattaché à un événement d''une autre FI';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  begin
+    update public.fi_documents set event_id = 'e2000000-0000-4000-8000-000000000001' where id = 'd0c00000-0000-4000-8000-000000000001';
+    raise exception 'ÉCHEC : document rattaché à un événement d''une autre FI';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  update public.fi_documents set event_id = 'e1000000-0000-4000-8000-000000000001', body = 'Compte rendu rédigé dans l''application'
+    where id = 'd0c00000-0000-4000-8000-000000000002';
+  insert into public.fi_guide (organization_id, slug, title, body) values ('aa000000-0000-4000-8000-0000000000aa', 'but', 'But de l''application', 'Texte');
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare n int; st text;
+begin
+  if (select count(*) from public.event_services) <> 3 then
+    raise exception 'ÉCHEC : un membre doit voir les services des seules rencontres qu''il voit (vu : %)', (select count(*) from public.event_services); end if;
+  if (select count(*) from public.fi_guide) <> 1 then raise exception 'ÉCHEC : un membre doit lire le guide de sa FI'; end if;
+  update public.event_services set status = 'confirmed' where id = '5e000000-0000-4000-8000-000000000001';
+  if (select responded_at from public.event_services where id = '5e000000-0000-4000-8000-000000000001') is null then
+    raise exception 'ÉCHEC : la confirmation n''est pas enregistrée'; end if;
+  update public.event_services set status = 'confirmed' where id = '5e000000-0000-4000-8000-000000000003';
+  get diagnostics n = row_count;
+  if n <> 0 then raise exception 'ÉCHEC : un membre confirme le service de quelqu''un d''autre'; end if;
+  update public.event_services set assigned_to = 'a0000000-0000-4000-8000-000000000008' where id = '5e000000-0000-4000-8000-000000000002';
+  select status into st from public.event_services where id = '5e000000-0000-4000-8000-000000000002';
+  if st is distinct from 'confirmed' then raise exception 'ÉCHEC : un membre ne peut pas se proposer pour un service libre'; end if;
+  begin
+    update public.event_services set label = 'Autre' where id = '5e000000-0000-4000-8000-000000000001';
+    raise exception 'ÉCHEC : un membre renomme un service';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  begin
+    update public.event_services set assigned_to = 'a0000000-0000-4000-8000-000000000004' where id = '5e000000-0000-4000-8000-000000000002';
+    raise exception 'ÉCHEC : un membre confie son service à quelqu''un d''autre';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  begin
+    insert into public.event_services (organization_id, event_id, service)
+      values ('aa000000-0000-4000-8000-0000000000aa', 'e1000000-0000-4000-8000-000000000001', 'accueil');
+    raise exception 'ÉCHEC : un membre crée un service';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  begin
+    insert into public.fi_guide (organization_id, slug, title) values ('aa000000-0000-4000-8000-0000000000aa', 'pirate', 'Pirate');
+    raise exception 'ÉCHEC : un membre modifie le guide';
+  exception when others then if sqlerrm like 'ÉCHEC%' then raise; end if;
+  end;
+  -- Se retirer : le service redevient libre.
+  update public.event_services set assigned_to = null where id = '5e000000-0000-4000-8000-000000000001';
+  if (select assignee_name from public.event_services where id = '5e000000-0000-4000-8000-000000000001') is not null then
+    raise exception 'ÉCHEC : le service libéré garde un nom'; end if;
+end $$;
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000005","role":"authenticated"}', true);
+set local role authenticated;
+do $$ begin
+  if (select count(*) from public.event_services) + (select count(*) from public.fi_guide) <> 0 then
+    raise exception 'ÉCHEC : l''admin B voit les services ou le guide de la FI A'; end if;
+end $$;
+reset role;
+
+do $$
+declare mine text; svc text;
+begin
+  select my_service, services into mine, svc from public.calendar_feed_events(current_setting('test.member_token')::uuid) where title = 'FI ouverte';
+  if mine is distinct from 'Conduite du temps de FI' then raise exception 'ÉCHEC : l''agenda n''indique pas le service de la personne (vu : %)', mine; end if;
+  if svc not like '%Conduite de la prière : à pourvoir%' then raise exception 'ÉCHEC : programme des services absent de l''agenda (vu : %)', svc; end if;
+end $$;
+
 
 -- ───────── Visiteur non connecté ─────────
 select set_config('request.jwt.claims', '', true);

@@ -1,4 +1,4 @@
-# Mise en service de FI espace — check-list (environ 30 minutes)
+# Mise en service de FI space — check-list (environ 30 minutes)
 
 Tant que ces étapes ne sont pas faites, le site et les applications fonctionnent en **démonstration** (données fictives). Tout le reste est prêt.
 

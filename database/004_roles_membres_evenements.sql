@@ -1,4 +1,4 @@
--- FI Espace V1 — 004 : rôles personnalisables (façon Discord), comptes membres, événements ciblés,
+-- FI space V1 — 004 : rôles personnalisables (façon Discord), comptes membres, événements ciblés,
 -- création du premier administrateur. À appliquer APRÈS 003, dans Supabase → SQL Editor. Ré-exécutable.
 --
 -- Principe : chaque compte d'une FI (table user_roles = appartenance) reçoit un ou plusieurs rôles (org_roles).

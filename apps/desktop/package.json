@@ -1,12 +1,12 @@
 {
   "name": "fi-espace-desktop",
-  "productName": "FI espace",
-  "version": "1.0.3",
-  "description": "FI espace — coordination de la FI (application de bureau)",
+  "productName": "FI space",
+  "version": "1.1.0",
+  "description": "FI space — coordination de la FI (application de bureau)",
   "main": "main.js",
   "private": true,
   "author": {
-    "name": "FI espace",
+    "name": "FI space",
     "email": "fi-espace@users.noreply.github.com"
   },
   "license": "UNLICENSED",
@@ -20,7 +20,7 @@
   },
   "build": {
     "appId": "fr.fiespace.app",
-    "productName": "FI espace",
+    "productName": "FI space",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -34,19 +34,19 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "FI-espace-${version}-windows.${ext}"
+      "artifactName": "FI-space-${version}-windows.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "FI espace"
+      "shortcutName": "FI space"
     },
     "mac": {
       "target": [
         "dmg"
       ],
       "category": "public.app-category.productivity",
-      "artifactName": "FI-espace-${version}-mac.${ext}"
+      "artifactName": "FI-space-${version}-mac.${ext}"
     },
     "linux": {
       "target": [
@@ -54,8 +54,8 @@
         "deb"
       ],
       "category": "Office",
-      "maintainer": "FI espace <fi-espace@users.noreply.github.com>",
-      "artifactName": "FI-espace-${version}-linux.${ext}"
+      "maintainer": "FI space <fi-espace@users.noreply.github.com>",
+      "artifactName": "FI-space-${version}-linux.${ext}"
     }
   },
   "homepage": "https://inlights28.github.io/fi-espace/"

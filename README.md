@@ -1,4 +1,4 @@
-# FI espace — application de coordination
+# FI space — application de coordination
 
 Application pour la coordination d’une FI : responsables, adjoints et membres. Direction artistique chrétienne (vert profond, ivoire, doré, croix discrète), animations désactivées si le système demande de réduire les animations.
 
@@ -72,7 +72,7 @@ Garanties appliquées par la base, vérifiées par `database/tests/rls_checks.sq
 
 | Plateforme | Tout de suite, gratuit | Fichiers (Releases GitHub) | Store |
 |---|---|---|---|
-| Windows | Edge/Chrome → ⋯ → **Installer FI espace** | `.exe` | Microsoft Store |
+| Windows | Edge/Chrome → ⋯ → **Installer FI space** | `.exe` | Microsoft Store |
 | macOS | Chrome → Installer ; Safari → **Ajouter au Dock** | `.dmg` | Mac App Store |
 | Linux | Chrome/Edge → Installer | `.AppImage`, `.deb` | Flathub / Snap (facultatif) |
 | Android | Chrome → **Installer l’application** | `.apk` | Google Play |
@@ -92,7 +92,7 @@ L’application de bureau ouvre `https://inlights28.github.io/fi-espace/`. Si l�
 
 Les versions de bureau ne sont pas signées : Windows affiche « Informations complémentaires → Exécuter quand même », et macOS demande un clic droit → Ouvrir.
 
-### Raccourci « FI espace » sur le Bureau
+### Raccourci « FI space » sur le Bureau
 Il ouvre la version locale avec les membres réels (`private/donnees-fi.js`). Les modifications restent sur cet ordinateur ; « Recharger depuis le fichier privé » se trouve dans Mon compte. Une fois Supabase en place, la base remplace ce fichier : `private/import-fi.sql` y importe les mêmes données.
 
 ## Données et confidentialité

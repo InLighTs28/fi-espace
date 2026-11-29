@@ -1,4 +1,4 @@
-// FI espace — application de bureau (Windows, macOS, Linux).
+// FI space — application de bureau (Windows, macOS, Linux).
 // Ouvre le site en ligne dans sa propre fenêtre : les mises à jour du site arrivent sans réinstaller.
 // Sécurité : aucune API Node.js dans la page, navigation limitée au site, liens externes ouverts dans le navigateur.
 const { app, BrowserWindow, Menu, shell } = require('electron');
@@ -17,7 +17,7 @@ function createWindow() {
     height: 860,
     minWidth: 360,
     minHeight: 560,
-    title: 'FI espace',
+    title: 'FI space',
     backgroundColor: '#f4efe2',
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,

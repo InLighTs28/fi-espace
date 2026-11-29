@@ -1,4 +1,4 @@
--- FI Espace V1 — 002 : comptes sur invitation, annuaire interne, intégrité et durcissement.
+-- FI space V1 — 002 : comptes sur invitation, annuaire interne, intégrité et durcissement.
 -- À appliquer APRÈS 001_schema.sql, dans Supabase → SQL Editor. Ré-exécutable sans effet de bord.
 
 -- 1) Informations minimales sur les comptes responsables.

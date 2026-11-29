@@ -1,4 +1,4 @@
-// Configuration publique de FI espace (projet Supabase « fi-espace », région Paris).
+// Configuration publique de FI space (projet Supabase « fi-espace », région Paris).
 // Ces deux valeurs sont publiques par nature : la sécurité repose sur les règles d'accès (RLS) de la base.
 // NE JAMAIS placer ici la clé « service_role » ni une clé « sb_secret_… » :
 // l'application refuse de démarrer si une clé secrète est détectée.

@@ -1,4 +1,4 @@
--- FI Espace V1 — 006 : durcissement suite à l'audit de sécurité Supabase. À appliquer APRÈS 005. Ré-exécutable.
+-- FI space V1 — 006 : durcissement suite à l'audit de sécurité Supabase. À appliquer APRÈS 005. Ré-exécutable.
 
 -- 1) Chemin de recherche figé pour la seule fonction qui ne l'avait pas.
 alter function public.try_uuid(text) set search_path = public;

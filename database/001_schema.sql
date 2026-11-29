@@ -1,4 +1,4 @@
--- FI Espace V1 — Supabase/PostgreSQL schema.
+-- FI space V1 — Supabase/PostgreSQL schema.
 -- Apply to a new Supabase project. Bootstrap the first admin as described in README.md.
 create table if not exists public.organizations (
   id uuid primary key default gen_random_uuid(),

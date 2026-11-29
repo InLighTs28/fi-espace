@@ -1,4 +1,4 @@
-# Construit les applications FI espace et les publie dans une Release GitHub.
+# Construit les applications FI space et les publie dans une Release GitHub.
 # Déclenchement : pousser une étiquette « v1.0.2 », « v1.1.0 »… (ou lancer à la main depuis l'onglet Actions).
 #
 # Fonctionne sans aucun compte : installateurs Windows/macOS/Linux, APK Android, vérification iOS.
@@ -48,8 +48,8 @@ jobs:
           -c.appx.identityName="$MSSTORE_IDENTITY_NAME"
           -c.appx.publisher="$MSSTORE_PUBLISHER"
           -c.appx.publisherDisplayName="$MSSTORE_PUBLISHER_NAME"
-          -c.appx.displayName="FI espace"
-          -c.appx.artifactName='FI-espace-${version}-microsoft-store.${ext}'
+          -c.appx.displayName="FI space"
+          -c.appx.artifactName='FI-space-${version}-microsoft-store.${ext}'
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}
@@ -114,11 +114,11 @@ jobs:
           mkdir -p ../../../out
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             ./gradlew assembleRelease bundleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk "../../../out/FI-espace-${VERSION}-android.apk"
-            cp app/build/outputs/bundle/release/app-release.aab "../../../out/FI-espace-${VERSION}-google-play.aab"
+            cp app/build/outputs/apk/release/app-release.apk "../../../out/FI-space-${VERSION}-android.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "../../../out/FI-space-${VERSION}-google-play.aab"
           else
             ./gradlew assembleDebug --no-daemon
-            cp app/build/outputs/apk/debug/app-debug.apk "../../../out/FI-espace-${VERSION}-android.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "../../../out/FI-space-${VERSION}-android.apk"
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -195,5 +195,5 @@ jobs:
           ls -la files
           gh release create "$GITHUB_REF_NAME" files/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "FI espace $GITHUB_REF_NAME" \
-            --notes "Applications FI espace. Windows : .exe · macOS : .dmg · Linux : .AppImage / .deb · Android : .apk. Le plus simple pour tous : ouvrir https://inlights28.github.io/fi-espace/ puis « Installer » (ordinateur, Android) ou « Sur l'écran d'accueil » (iPhone)."
+            --title "FI space $GITHUB_REF_NAME" \
+            --notes "Applications FI space. Windows : .exe · macOS : .dmg · Linux : .AppImage / .deb · Android : .apk. Le plus simple pour tous : ouvrir https://inlights28.github.io/fi-espace/ puis « Installer » (ordinateur, Android) ou « Sur l'écran d'accueil » (iPhone)."

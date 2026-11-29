@@ -1,8 +1,8 @@
 {
   "name": "fi-espace-mobile",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "private": true,
-  "description": "FI espace — application mobile (Android et iPhone) avec Capacitor",
+  "description": "FI space — application mobile (Android et iPhone) avec Capacitor",
   "scripts": {
     "web": "node ../../scripts/copy-web.mjs www",
     "icons": "capacitor-assets generate --iconBackgroundColor \"#0c3a2c\" --iconBackgroundColorDark \"#0c3a2c\" --splashBackgroundColor \"#0c3a2c\" --splashBackgroundColorDark \"#0c3a2c\"",

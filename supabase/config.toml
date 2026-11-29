@@ -307,7 +307,7 @@ s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
 
-# ─── FI espace : fonctions serveur ───
+# ─── FI space : fonctions serveur ───
 # invite-user : appelée par un administrateur connecté (jeton vérifié par la passerelle).
 [functions.invite-user]
 verify_jwt = true

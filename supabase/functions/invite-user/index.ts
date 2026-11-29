@@ -1,4 +1,4 @@
-// FI espace — Edge Function « invite-user ».
+// FI space — Edge Function « invite-user ».
 // Invite une personne par e-mail (responsable, adjoint ou membre), lui attribue un ou plusieurs rôles
 // de l'organisation et, si demandé, relie le compte à une fiche membre (accès « espace membre »).
 //

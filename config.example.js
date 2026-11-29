@@ -1,4 +1,4 @@
-// Configuration publique de FI espace.
+// Configuration publique de FI space.
 // 1. Copier ce fichier sous le nom config.js (même dossier que index.html).
 // 2. Renseigner les valeurs de Supabase → Project Settings → API.
 //

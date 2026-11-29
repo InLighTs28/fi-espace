@@ -1,4 +1,4 @@
--- FI Espace V1 — 007 : documents (comptes rendus, guides, plannings…) importables et exportables.
+-- FI space V1 — 007 : documents (comptes rendus, guides, plannings…) importables et exportables.
 -- Fichiers rangés dans le stockage privé « fi-documents » : <organization_id>/<document_id>/<nom du fichier>.
 -- À appliquer APRÈS 006. Ré-exécutable.
 

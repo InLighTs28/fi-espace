@@ -15,7 +15,7 @@ const q = v => (v === null || v === undefined || v === '' ? 'null' : `'${String(
 const ts = (d, t) => `'${d} ${t || '19:00'}:00 Europe/Paris'::timestamptz`;
 
 const lines = [
-  '-- FI espace — import des données réelles (généré par scripts/seed-from-private.mjs). NE PAS PUBLIER.',
+  '-- FI space — import des données réelles (généré par scripts/seed-from-private.mjs). NE PAS PUBLIER.',
   `-- À exécuter UNE fois dans Supabase → SQL Editor, après : select public.bootstrap_first_admin('…', ${q(orgName)}, '…');`,
   'do $import$',
   'declare org uuid;',

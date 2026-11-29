@@ -1,4 +1,4 @@
-/* FI espace — logique de l'application.
+/* FI space — logique de l'application.
  *
  * Deux modes :
  *  - Démonstration : aucune configuration Supabase (ou ?demo dans l'URL). Données fictives en mémoire,
@@ -40,7 +40,13 @@
   const FOLLOW_STATUS = { open: 'À planifier', planned: 'Planifié', done: 'Terminé' };
   const TASK_STATUS = { todo: 'À faire', in_progress: 'En cours', done: 'Terminé' };
   const AUDIENCES = { all: 'Tout le monde (membres compris)', team: 'Équipe uniquement', selected: 'Membres choisis' };
-  const VIEW_LABELS = { dashboard: 'Vue d’ensemble', members: 'Membres', attendance: 'Présences', followups: 'Suivis & contacts', calendar: 'Planning FI', tasks: 'Tâches', documents: 'Documents', stats: 'Statistiques', account: 'Mon compte', admin: 'Administration' };
+  const EVENT_KINDS = { rencontre: ['Rencontre FI', '✦'], priere: ['Temps de prière', '🙏'], jeune: ['Jeûne', '🕊'], sortie: ['Sortie fraternelle', '☀'], bilan: ['Bilan', '◔'], formation: ['Formation', '📖'], autre: ['Autre', '•'] };
+  const SERVICES = { conduite_priere: 'Conduite de la prière', conduite_fi: 'Conduite du temps de FI', louange: 'Louange', partage: 'Temps de partage', accueil: 'Accueil', autre: 'Autre service' };
+  const SERVICE_STATUS = { pending: 'À confirmer', confirmed: 'Confirmé', declined: 'Indisponible' };
+  const DEFAULT_SERVICES = { rencontre: ['conduite_priere', 'conduite_fi'], priere: ['conduite_priere'], jeune: ['conduite_priere'], sortie: [], bilan: [], formation: [], autre: [] };
+  const guessKind = title => { const t = norm(title); return /bilan/.test(t) ? 'bilan' : /sortie/.test(t) ? 'sortie' : /jeun/.test(t) ? 'jeune' : /priere/.test(t) ? 'priere' : /formation/.test(t) ? 'formation' : 'rencontre'; };
+  const kindOf = e => e.kind || guessKind(e.title);
+  const VIEW_LABELS = { dashboard: 'Vue d’ensemble', members: 'Membres', attendance: 'Présences', followups: 'Suivis & contacts', calendar: 'Planning FI', tasks: 'Tâches', services: 'Programme des services', documents: 'Documents', guide: 'Guide de la FI', stats: 'Statistiques', account: 'Mon compte', admin: 'Administration' };
   const DEFAULT_PREFS = { event_reminders: true, task_reminders: true, weekly_digest: true };
   const WEEKDAYS = [[1, 'Lundi'], [2, 'Mardi'], [3, 'Mercredi'], [4, 'Jeudi'], [5, 'Vendredi'], [6, 'Samedi'], [0, 'Dimanche']];
   // Palette des graphiques (validée daltonisme) : terminé, en cours, à faire.
@@ -137,7 +143,7 @@
   let sb = null;
   const emptyData = () => ({
     perms: new Set(), myRoleIds: [], myMemberId: null, roles: [], people: [], members: [], events: [], participants: {},
-    attendance: [], followups: [], tasks: [], documents: [], photoUrls: {}, prefs: { ...DEFAULT_PREFS },
+    attendance: [], followups: [], tasks: [], documents: [], services: [], guide: [], photoUrls: {}, prefs: { ...DEFAULT_PREFS },
   });
   const state = {
     userId: null, email: '', displayName: '', orgId: null, orgName: '', memberships: [],
@@ -205,7 +211,8 @@
       ['de3', 'FI — rencontre hebdomadaire', at(14), 'Salle habituelle', 'all'],
       ['de4', 'FI — rencontre hebdomadaire', at(21), 'Salle habituelle', 'all'],
       ['de5', 'Temps convivial de fin d’année', at(25, 18, 30), 'Horaire à confirmer', 'all'],
-    ].map(([id, title, starts_at, location, audience]) => ({ id, title, starts_at, ends_at: null, location, notes: null, audience }));
+      ['deP', 'Temps de prière du matin', at(3, 5, 0), 'En ligne', 'all'],
+    ].map(([id, title, starts_at, location, audience]) => ({ id, title, starts_at, ends_at: null, location, notes: null, audience, kind: guessKind(title) }));
     // Présences fictives sur 8 rencontres (une ligne par membre, de la plus ancienne à la plus récente).
     const pattern = [[1, 1, 1, 0, 1, 1, 1, 1], [1, 1, 0, 1, 1, 0, 1, 1], [1, 0, 1, 1, 0, 1, 1, 0], [0, 1, 0, 0, 1, 0, 0, 0],
       [1, 1, 1, 1, 1, 1, 1, 1], [1, 0, 1, 0, 0, 0, 0, 0], [1, 1, 1, 1, 1, 1, 0, 1]];
@@ -237,8 +244,18 @@
       ['Guide d’accueil des nouveaux (fictif)', 'guide', day(-20), 'all', 'Comment accueillir une personne qui vient pour la première fois.', 'guide-accueil-fictif.txt',
         'GUIDE FICTIF — données de démonstration\n\n1. Saluer et se présenter\n2. Présenter la FI\n3. Proposer de rester en contact'],
     ].map(([title, category, doc_date, audience, description, file_name, text], i) => ({ id: `dd${i}`, title, category, doc_date, audience, description, file_name,
-      mime_type: 'text/plain', size_bytes: new Blob([text]).size, data_url: demoText(text), created_at: new Date().toISOString() }));
-    return { orgName: 'FI de démonstration', defaultUser: 'demo-marie', roles, people, members, events, participants: { de2: ['dm0', 'dm4'] }, attendance, followups, tasks, documents, photos: {}, prefs: {} };
+      mime_type: 'text/plain', size_bytes: new Blob([text]).size, data_url: demoText(text), created_at: new Date().toISOString(), event_id: null, body: null }));
+    documents[0].event_id = 'de-1';
+    documents.push({ id: 'dd9', title: 'Compte rendu — rencontre du mardi (fictif)', category: 'compte_rendu', doc_date: day(-7), audience: 'all', event_id: 'de-1',
+      description: 'Rédigé directement dans l’application.', file_name: null, created_at: new Date().toISOString(),
+      body: 'Compte rendu fictif — données de démonstration.\n\n**Présents** : 6 membres.\n\n**Temps de partage**\n- Notion : la persévérance.\n- Comment elle se manifeste dans nos vies.\n- Comment s’améliorer cette semaine.\n\n**Prochaines actions**\n1. Confirmer la salle.\n2. Préparer la sortie du mois.' });
+    const nameOf = uid => people.find(p => p.user_id === uid)?.display_name || null;
+    const services = [
+      ['de0', 'conduite_fi', 'demo-marie', 'confirmed'], ['de0', 'conduite_priere', 'demo-thomas', 'confirmed'],
+      ['de1', 'conduite_fi', 'demo-lea', 'pending'], ['de1', 'conduite_priere', 'demo-camille', 'pending'], ['de1', 'louange', null, 'pending'],
+      ['deP', 'conduite_priere', null, 'pending'], ['de3', 'conduite_fi', null, 'pending'], ['de3', 'conduite_priere', 'demo-hugo', 'declined'],
+    ].map(([event_id, service, assigned_to, status], i) => ({ id: `ds${i}`, event_id, service, label: null, assigned_to, assignee_name: nameOf(assigned_to), status, note: null }));
+    return { orgName: 'FI de démonstration', defaultUser: 'demo-marie', roles, people, members, events, participants: { de2: ['dm0', 'dm4'] }, attendance, followups, tasks, documents, services, guide: [], photos: {}, prefs: {} };
   }
 
   // Transforme le fichier privé (format simple, par noms) en données de l'application.
@@ -257,8 +274,8 @@
     const at = (d, t) => new Date(`${d}T${t || '19:00'}`).toISOString();
     return {
       version: data.version || 1, orgName: data.orgName || 'FI', defaultUser: uid(data.me) || people[0]?.user_id,
-      roles, people, members, participants: {}, attendance: [], documents: [], photos: {}, prefs: {},
-      events: (data.events || []).map((e, i) => ({ id: `le${i}`, title: e.title, starts_at: at(e.date, e.time), ends_at: null, location: e.location || null, notes: e.notes || null, audience: e.audience || 'all' })),
+      roles, people, members, participants: {}, attendance: [], documents: [], services: [], guide: [], photos: {}, prefs: {},
+      events: (data.events || []).map((e, i) => ({ id: `le${i}`, title: e.title, starts_at: at(e.date, e.time), ends_at: null, location: e.location || null, notes: e.notes || null, audience: e.audience || 'all', kind: e.kind || guessKind(e.title) })),
       followups: (data.followups || []).map((f, i) => ({ id: `lf${i}`, contact_label: f.contact, next_action: f.action, owner_user_id: uid(f.owner), due_at: f.due || null, status: f.status || 'open' })),
       tasks: (data.tasks || []).map((t, i) => ({ id: `lt${i}`, title: t.title, description: t.description || null, assigned_to: uid(t.owner), due_at: t.due || null, status: t.status || 'todo' })),
     };
@@ -320,12 +337,14 @@
       ? clone(demo.people).filter(p => p.active || isAdmin()).map(p => (isAdmin() ? p : { ...p, email: null })) : [];
     state.photoUrls = seesMembers() ? { ...demo.photos } : {};
     state.prefs = { ...DEFAULT_PREFS, ...(demo.prefs[state.userId] || {}) };
-    demo.documents ||= [];
+    demo.documents ||= []; demo.services ||= []; demo.guide ||= [];
+    state.services = clone(demo.services.filter(x => state.events.some(e => e.id === x.event_id)));
+    state.guide = clone(demo.guide);
     const teamDocs = can('manage_documents') || can('view_all_events');
     state.documents = clone(demo.documents.filter(d => teamDocs || d.audience === 'all'));
   }
 
-  const DEMO_TABLES = { fi_members: ['members', 'manage_members'], fi_events: ['events', 'manage_events'], follow_ups: ['followups', 'manage_followups'], tasks: ['tasks', 'manage_tasks'], fi_documents: ['documents', 'manage_documents'] };
+  const DEMO_TABLES = { fi_members: ['members', 'manage_members'], fi_events: ['events', 'manage_events'], follow_ups: ['followups', 'manage_followups'], tasks: ['tasks', 'manage_tasks'], fi_documents: ['documents', 'manage_documents'], event_services: ['services', 'manage_events'], fi_guide: ['guide', 'manage_documents'] };
   function denied() { return new Error('Action refusée : votre rôle ne permet pas cette modification.'); }
   function demoHasAdmin() {
     return demo.people.some(p => p.active && demo.roles.some(r => p.role_ids.includes(r.id) && r.permissions.includes('administrator')));
@@ -366,11 +385,13 @@
     const reqs = {
       roles: sb.from('org_roles').select('id,name,color,position,permissions,system_key').eq('organization_id', org),
       myRoles: sb.from('account_roles').select('role_id').eq('organization_id', org).eq('user_id', state.userId),
-      events: sb.from('fi_events').select('id,title,starts_at,ends_at,location,notes,audience').eq('organization_id', org).gte('starts_at', since).order('starts_at'),
+      events: sb.from('fi_events').select('id,title,starts_at,ends_at,location,notes,audience,kind,updated_at').eq('organization_id', org).gte('starts_at', since).order('starts_at'),
       parts: sb.from('event_participants').select('event_id,member_id').eq('organization_id', org),
       tasks: sb.from('tasks').select('id,title,description,assigned_to,due_at,status').eq('organization_id', org).order('due_at', { ascending: true, nullsFirst: false }),
       me: sb.from('fi_members').select('id').eq('organization_id', org).eq('user_id', state.userId).maybeSingle(),
-      documents: sb.from('fi_documents').select('id,title,category,description,doc_date,audience,file_path,file_name,mime_type,size_bytes,created_at').eq('organization_id', org).order('doc_date', { ascending: false, nullsFirst: false }),
+      documents: sb.from('fi_documents').select('id,title,category,description,doc_date,audience,file_path,file_name,mime_type,size_bytes,created_at,event_id,body').eq('organization_id', org).order('doc_date', { ascending: false, nullsFirst: false }),
+      services: sb.from('event_services').select('id,event_id,service,label,assigned_to,assignee_name,status,note,responded_at').eq('organization_id', org),
+      guide: sb.from('fi_guide').select('id,slug,title,body,position,updated_at').eq('organization_id', org).order('position'),
       prefs: sb.from('notification_prefs').select('event_reminders,task_reminders,weekly_digest').eq('organization_id', org).eq('user_id', state.userId).maybeSingle(),
     };
     if (seesMembers()) reqs.members = sb.from('fi_members').select('id,display_name,status,availability,tutor_user_id,photo_path,user_id').eq('organization_id', org).order('display_name');
@@ -391,6 +412,8 @@
     next.members = got.members || [];
     next.followups = got.followups || [];
     next.documents = got.documents || [];
+    next.services = got.services || [];
+    next.guide = got.guide || [];
     next.people = (got.people || []).map(p => ({ ...p, role_ids: p.role_ids || [] }));
 
     if ((can('manage_attendance') || can('view_stats')) && next.events.length) {
@@ -468,7 +491,7 @@
           delete demo.photos[id];
           demo.people.forEach(p => { if (p.member_id === id) p.member_id = null; });
         }
-        if (table === 'fi_events') { demo.attendance = demo.attendance.filter(a => a.event_id !== id); delete demo.participants[id]; }
+        if (table === 'fi_events') { demo.attendance = demo.attendance.filter(a => a.event_id !== id); delete demo.participants[id]; demo.services = demo.services.filter(x => x.event_id !== id); }
         return;
       }
       if (table === 'fi_members') await sb.storage.from('member-photos').remove([`${state.orgId}/${id}.jpg`]);
@@ -499,6 +522,43 @@
       }
       const rows = entries.map(e => ({ ...e, event_id: eventId, organization_id: state.orgId }));
       check(await sb.from('attendance').upsert(rows, { onConflict: 'event_id,member_id' }));
+    },
+
+    // Services : les responsables programment ; chacun confirme, décline ou se propose (contrôlé par la base).
+    async saveService(row) {
+      if (LIVE) return api.save('event_services', row);
+      if (!can('manage_events')) throw denied();
+      const old = row.id ? demo.services.find(x => x.id === row.id) : null;
+      const r = { ...row };
+      if (r.assigned_to) {
+        r.assignee_name = demo.people.find(p => p.user_id === r.assigned_to)?.display_name || null;
+        if ((!old || old.assigned_to !== r.assigned_to) && r.assigned_to !== state.userId) r.status = 'pending';
+      }
+      return demoSave('event_services', r);
+    },
+    async respondService(id, change) {
+      if (LIVE) { check(await sb.from('event_services').update(change).eq('id', id).eq('organization_id', state.orgId).select('id'), 'Ce service n’est plus disponible.'); return; }
+      const x = demo.services.find(v => v.id === id);
+      if (!x) throw denied();
+      if ('status' in change) { if (x.assigned_to !== state.userId) throw denied(); Object.assign(x, { status: change.status, responded_at: new Date().toISOString() }); }
+      else if (change.assigned_to === null) { if (x.assigned_to !== state.userId) throw denied(); Object.assign(x, { assigned_to: null, assignee_name: null, status: 'pending' }); }
+      else {
+        if (x.assigned_to || x.assignee_name) throw new Error('Ce service est déjà attribué à une autre personne.');
+        Object.assign(x, { assigned_to: state.userId, assignee_name: state.displayName, status: 'confirmed', responded_at: new Date().toISOString() });
+      }
+    },
+    async saveGuide(page) {
+      if (!LIVE) {
+        if (!can('manage_documents')) throw denied();
+        const old = demo.guide.find(g => g.slug === page.slug);
+        if (old) Object.assign(old, page); else demo.guide.push({ id: `dg${++demoSeq}`, ...page });
+        return;
+      }
+      check(await sb.from('fi_guide').upsert({ ...page, organization_id: state.orgId }, { onConflict: 'organization_id,slug' }).select('id'), 'Action refusée : votre rôle ne permet pas cette modification.');
+    },
+    async removeGuide(slug) {
+      if (!LIVE) { if (!can('manage_documents')) throw denied(); demo.guide = demo.guide.filter(g => g.slug !== slug); return; }
+      check(await sb.from('fi_guide').delete().eq('organization_id', state.orgId).eq('slug', slug).select('id'), 'Suppression refusée.');
     },
 
     // Documents : la fiche d'abord (droits vérifiés par la base), puis le fichier dans le stockage privé.
@@ -774,14 +834,16 @@
   const icsText = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
   const icsDate = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   function icsFor(evs) {
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//FI espace//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icsText(state.orgName || 'FI')}`];
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//FI space//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icsText(state.orgName || 'FI')}`];
     evs.forEach(e => {
       const start = eventDate(e);
       const end = e.ends_at ? new Date(e.ends_at) : new Date(+start + 90 * 60e3);
       lines.push('BEGIN:VEVENT', `UID:${e.id}@fi-espace`, `DTSTAMP:${icsDate(new Date())}`, `DTSTART:${icsDate(start)}`, `DTEND:${icsDate(end)}`,
         `SUMMARY:${icsText(e.title)}`);
       if (e.location) lines.push(`LOCATION:${icsText(e.location)}`);
-      if (e.notes) lines.push(`DESCRIPTION:${icsText(e.notes)}`);
+      const svc = state.services.filter(x => x.event_id === e.id).map(x => `${x.label || SERVICES[x.service]} : ${x.assignee_name || 'à pourvoir'}`);
+      const desc = [e.notes, svc.length ? `Programme :\n${svc.join('\n')}` : ''].filter(Boolean).join('\n\n');
+      if (desc) lines.push(`DESCRIPTION:${icsText(desc)}`);
       lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(e.title)}`, 'TRIGGER:-PT2H', 'END:VALARM', 'END:VEVENT');
     });
     lines.push('END:VCALENDAR');
@@ -820,7 +882,7 @@
         + `<div class="nextup-actions"><button class="primary" data-task-finish="${esc(mission.id)}">✓ Mission accomplie</button>`
         + `${myOpenTasks().length > 1 ? `<button class="row-btn" data-go="tasks">${myOpenTasks().length - 1} autre${myOpenTasks().length > 2 ? 's' : ''} →</button>` : ''}</div></div>`
       : '<div class="nextup-card mission empty-card"><div class="nextup-label">Mes missions</div><h2>Aucune mission en attente 🙏</h2><p>Les missions qui vous sont confiées apparaîtront ici.</p></div>';
-    $('#nextUp').innerHTML = eventCard + missionCard;
+    $('#nextUp').innerHTML = myServicesCard() + eventCard + missionCard;
   }
 
   // ───────────────────────── Rendu : vues ─────────────────────────
@@ -887,7 +949,9 @@
     members: { q: '', status: 'followed', tutor: '', sort: 'name' },
     attendance: { q: '' },
     followups: { q: '', status: 'open', owner: '', sort: 'due' },
-    calendar: { q: '', period: 'upcoming', audience: '', sort: 'asc' },
+    calendar: { q: '', period: 'upcoming', audience: '', kind: '', sort: 'asc' },
+    services: { q: '', kind: '', service: '', state: '', period: 'upcoming' },
+    guide: { q: '' },
     tasks: { q: '', status: 'open', who: '', due: '', sort: 'due' },
     documents: { q: '', category: '', sort: 'date-desc' },
     admin: { q: '', role: '' },
@@ -932,6 +996,8 @@
       (lastLists.calendar || []).map(e => [isoDate(eventDate(e)), fmtTime(eventDate(e)), e.title, e.location || '', AUDIENCES[e.audience] || '', e.notes || ''])],
     tasks: () => ['fi-missions', ['Mission', 'Attribuée à', 'Échéance', 'Avancement', 'Précision'],
       (lastLists.tasks || []).map(t => [t.title, t.assigned_to ? personName(t.assigned_to) : '', t.due_at || '', TASK_STATUS[t.status], t.description || ''])],
+    services: () => ['fi-programme-services', ['Date', 'Heure', 'Rencontre', 'Service', 'Personne', 'État', 'Consigne'],
+      (lastLists.services || []).map(({ s, e }) => [isoDate(eventDate(e)), fmtTime(eventDate(e)), e.title, serviceLabel(s), serviceWho(s) || 'À pourvoir', serviceWho(s) ? SERVICE_STATUS[s.status] : '', s.note || ''])],
     documents: () => ['fi-documents', ['Titre', 'Catégorie', 'Date', 'Visible par', 'Fichier', 'Résumé'],
       (lastLists.documents || []).map(d => [d.title, DOC_CATEGORIES[d.category] || '', d.doc_date || '', DOC_AUDIENCES[d.audience] || '', d.file_name || '', d.description || ''])],
   };
@@ -1087,13 +1153,13 @@
     $('#calendarSub').textContent = isStaff() ? 'Rencontres et activités, à venir et passées.' : 'Les rencontres ouvertes à tous et celles où vous êtes invité.';
     const t0 = startOfToday();
     const list = state.events.filter(e => (f.period === 'all' || (f.period === 'past' ? eventDate(e) < t0 : eventDate(e) >= t0))
-      && (!f.audience || e.audience === f.audience) && matches(f.q, e.title, e.location, e.notes));
+      && (!f.audience || e.audience === f.audience) && (!f.kind || kindOf(e) === f.kind) && matches(f.q, e.title, e.location, e.notes));
     list.sort((a, b) => (f.sort === 'desc' ? eventDate(b) - eventDate(a) : eventDate(a) - eventDate(b)));
     lastLists.calendar = list;
     countLabel('#calendarCount', list.length, state.events.length, 'date');
     $('#calendarRows').innerHTML = list.map(e =>
       `<div class="calendar-item ${eventDate(e) < t0 ? 'past' : ''}">${datebox(e)}<div><h3>${esc(e.title)}</h3><p>${esc(whenLabel(e))}${e.location ? ` · ${esc(e.location)}` : ''}</p>${e.notes ? `<p style="margin-top:6px">${esc(e.notes)}</p>` : ''}`
-      + `<div class="cal-tags">${eventTag(e)}${audienceTag(e)}</div>`
+      + `<div class="cal-tags">${kindTag(e)}${eventTag(e)}${audienceTag(e)}</div>${servicesBlock(e)}${docLinks(e)}`
       + `${eventDate(e) >= t0 ? `<div class="cal-actions">${calButtons(e)}</div>` : ''}`
       + `<button class="row-btn" data-perm="manage_events" data-edit-event="${esc(e.id)}">Modifier</button>${eventDate(e) >= t0 ? `<button class="row-btn" data-perm="send_reminders" data-remind-event="${esc(e.id)}" title="Envoyer un rappel par e-mail aux personnes concernées">✉ Rappel</button>` : ''}</div></div>`).join('')
       || `<div class="panel empty">${state.events.length ? 'Aucune date ne correspond aux filtres.' : 'Aucune date pour le moment.'}</div>`;
@@ -1161,7 +1227,7 @@
 
   function renderDocuments() {
     const f = ui.documents;
-    const list = state.documents.filter(d => matches(f.q, d.title, d.description, d.file_name) && (!f.category || d.category === f.category));
+    const list = state.documents.filter(d => matches(f.q, d.title, d.description, d.file_name, d.body) && (!f.category || d.category === f.category));
     const dk = d => d.doc_date || String(d.created_at || '').slice(0, 10);
     const sorters = {
       'date-desc': (a, b) => dk(b).localeCompare(dk(a)),
@@ -1174,8 +1240,8 @@
     countLabel('#documentsCount', list.length, state.documents.length, 'document');
     $('#docRows').innerHTML = list.map(d => `<div class="doc-card"><div class="doc-icon" aria-hidden="true">${fileIcon(d)}</div><div class="doc-info"><b>${esc(d.title)}</b>`
       + `<small>${esc(DOC_CATEGORIES[d.category] || 'Autre')}${d.doc_date ? ` · ${esc(fmtLongDay(parseDay(d.doc_date)))}` : ''}${d.file_name ? ` · ${esc(d.file_name)}${d.size_bytes != null ? ` (${fmtSize(d.size_bytes)})` : ''}` : ''}</small>`
-      + `${d.description ? `<p>${esc(d.description)}</p>` : ''}<div class="cal-tags"><span class="tag ${d.audience === 'all' ? 'aud-invite' : 'aud-team'}">${esc(DOC_AUDIENCES[d.audience] || '')}</span></div></div>`
-      + `<div class="doc-actions">${d.file_name ? `<button class="row-btn" data-doc-download="${esc(d.id)}">⇩ Télécharger</button>` : ''}<button class="row-btn" data-perm="manage_documents" data-edit-doc="${esc(d.id)}">Modifier</button></div></div>`).join('')
+      + `${d.description ? `<p>${esc(d.description)}</p>` : ''}<div class="cal-tags"><span class="tag ${d.audience === 'all' ? 'aud-invite' : 'aud-team'}">${esc(DOC_AUDIENCES[d.audience] || '')}</span>${d.event_id && eventById(d.event_id) ? `<span class="tag">📅 ${esc(fmtDayMonth(eventDate(eventById(d.event_id))))} · ${esc(eventById(d.event_id).title)}</span>` : ''}</div></div>`
+      + `<div class="doc-actions">${d.body ? `<button class="row-btn ok" data-doc-open="${esc(d.id)}">📖 Lire</button>` : ''}${d.file_name ? `<button class="row-btn" data-doc-download="${esc(d.id)}">⇩ Télécharger</button>` : ''}<button class="row-btn" data-perm="manage_documents" data-edit-doc="${esc(d.id)}">Modifier</button></div></div>`).join('')
       || `<div class="empty">${state.documents.length ? 'Aucun document ne correspond aux filtres.' : 'Aucun document pour le moment.'}</div>`;
   }
 
@@ -1185,22 +1251,258 @@
       submitLabel: d.id ? 'Enregistrer' : 'Importer',
       fields: [
         { name: 'file', label: d.file_name ? `Fichier (actuel : ${d.file_name})` : 'Fichier', type: 'file', accept: DOC_ACCEPT,
-          hint: `PDF, Word, Excel, PowerPoint, texte ou image — ${LIVE ? '10' : '2'} Mo maximum.${d.id ? ' Laisser vide pour garder le fichier actuel.' : ''}` },
+          hint: `PDF, Word, Excel, PowerPoint, texte ou image — ${LIVE ? '10' : '2'} Mo maximum.${d.id ? ' Laisser vide pour garder le fichier actuel.' : ' Ou rédigez le texte plus bas.'}` },
         { name: 'title', label: 'Titre', value: d.title, required: true, maxlength: 120, placeholder: 'Ex. Compte rendu — réunion du 29 novembre' },
         { name: 'category', label: 'Catégorie', type: 'select', value: d.category || 'compte_rendu', options: Object.entries(DOC_CATEGORIES) },
         { name: 'doc_date', label: 'Date du document', type: 'date', value: d.doc_date || isoDate(new Date()) },
+        { name: 'event_id', label: 'Date du planning concernée', type: 'select', value: d.event_id || '',
+          options: [['', 'Aucune'], ...[...state.events].sort((a, b) => eventDate(b) - eventDate(a)).map(e => [e.id, `${fmtLongDay(eventDate(e))} — ${e.title}`])],
+          hint: 'Le document apparaît alors directement sur cette date, dans le planning.' },
+        { name: 'body', label: 'Texte (compte rendu rédigé ici)', type: 'textarea', rows: 10, value: d.body, maxlength: 50000,
+          hint: 'Facultatif si vous importez un fichier. Listes : « - » ou « 1. » en début de ligne ; gras : **mot**.' },
         { name: 'audience', label: 'Visible par', type: 'select', value: d.audience || 'team', options: [['team', 'L’équipe (responsables et adjoints)'], ['all', 'Tout le monde (membres compris)']] },
         { name: 'description', label: 'Résumé', type: 'textarea', value: d.description, maxlength: 200 },
       ],
       onSubmit: async v => {
         const file = v.file && v.file.size ? v.file : null;
-        if (!d.id && !file) throw new Error('Choisissez un fichier à importer.');
+        if (!d.id && !file && !v.body) throw new Error('Importez un fichier ou rédigez le texte du compte rendu.');
         if (file && file.size > (LIVE ? 10 : 2) * 1048576) throw new Error(`Fichier trop lourd (${LIVE ? 10 : 2} Mo maximum).`);
-        await api.saveDocument({ id: d.id, title: v.title, category: v.category, doc_date: nn(v.doc_date), audience: v.audience, description: nn(v.description) }, file, d);
+        await api.saveDocument({ id: d.id, title: v.title, category: v.category, doc_date: nn(v.doc_date), audience: v.audience, description: nn(v.description), event_id: nn(v.event_id), body: nn(v.body) }, file, d);
         toast(d.id ? 'Document mis à jour.' : 'Document importé.');
       },
       onDelete: d.id ? () => api.remove('fi_documents', d.id) : null,
     });
+  }
+
+  // ───────────────────────── Programme des services (conduite de prière, du temps de FI…) ─────────────────────────
+  const serviceLabel = s => s.label || SERVICES[s.service] || 'Service';
+  const serviceWho = s => s.assignee_name || (s.assigned_to ? personName(s.assigned_to) : null);
+  const SERVICE_ORDER = Object.keys(SERVICES);
+  const servicesOf = id => state.services.filter(s => s.event_id === id)
+    .sort((a, b) => SERVICE_ORDER.indexOf(a.service) - SERVICE_ORDER.indexOf(b.service) || byText(serviceLabel(a), serviceLabel(b)));
+  const eventById = id => state.events.find(e => e.id === id);
+  const myServices = () => state.services.filter(s => s.assigned_to === state.userId && eventById(s.event_id) && eventDate(eventById(s.event_id)) >= startOfToday())
+    .sort((a, b) => eventDate(eventById(a.event_id)) - eventDate(eventById(b.event_id)));
+  const kindTag = e => { const k = kindOf(e); const [l, i] = EVENT_KINDS[k] || EVENT_KINDS.autre; return `<span class="tag kind kind-${k}">${i} ${esc(l)}</span>`; };
+
+  function serviceActions(s, e) {
+    if (eventDate(e) < startOfToday()) return '';
+    const who = serviceWho(s);
+    const mine = s.assigned_to === state.userId;
+    let html = '';
+    if (mine && s.status === 'pending') html += `<button class="row-btn ok" data-svc-confirm="${esc(s.id)}">✓ Je confirme</button><button class="row-btn" data-svc-decline="${esc(s.id)}">Indisponible</button>`;
+    else if (mine && s.status === 'confirmed') html += `<button class="row-btn" data-svc-decline="${esc(s.id)}" title="Prévenez aussi un responsable">Me désister</button>`;
+    else if (mine && s.status === 'declined') html += `<button class="row-btn ok" data-svc-confirm="${esc(s.id)}">Finalement disponible</button>`;
+    if (!who) html += `<button class="row-btn ok" data-svc-claim="${esc(s.id)}">🙋 Je me propose</button>`;
+    return html;
+  }
+
+  function serviceRow(s, e, { inline = false } = {}) {
+    const who = serviceWho(s);
+    const mine = s.assigned_to === state.userId;
+    const cls = !who ? 'open' : s.assigned_to ? s.status : 'noaccount';
+    const status = !who ? 'À pourvoir' : s.assigned_to ? SERVICE_STATUS[s.status] : 'Prévu (sans compte)';
+    const manager = can('manage_events');
+    const whoHtml = manager && inline && eventDate(e) >= startOfToday()
+      ? `<select class="svc-assign" data-svc-assign="${esc(s.id)}" aria-label="Personne pour ${esc(serviceLabel(s))}">${[['', s.assignee_name && !s.assigned_to ? `${s.assignee_name} (sans compte)` : '— À pourvoir —'], ...state.people.filter(p => p.active).map(p => [p.user_id, p.display_name])]
+        .map(([v, l]) => `<option value="${esc(v)}" ${v === (s.assigned_to || '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+      : `<span class="svc-who">${esc(who || '—')}${mine ? ' · vous' : ''}</span>`;
+    return `<div class="svc ${cls} ${mine ? 'mine' : ''}"><span class="svc-name">${esc(serviceLabel(s))}</span>${whoHtml}<span class="svc-status ${cls}">${esc(status)}</span>`
+      + `<span class="svc-actions">${serviceActions(s, e)}${manager ? `<button class="icon-btn" data-edit-svc="${esc(s.id)}" aria-label="Modifier le service ${esc(serviceLabel(s))}">✎</button>` : ''}</span>`
+      + `${s.note ? `<small class="svc-note">${esc(s.note)}</small>` : ''}</div>`;
+  }
+
+  function servicesBlock(e, opts) {
+    const list = servicesOf(e.id);
+    if (!list.length && !can('manage_events')) return '';
+    return `<div class="svc-list">${list.map(s => serviceRow(s, e, opts)).join('')}`
+      + `${can('manage_events') && eventDate(e) >= startOfToday() ? `<button class="text-link" data-add-svc="${esc(e.id)}">＋ Ajouter un service</button>` : ''}</div>`;
+  }
+
+  const docsOf = id => state.documents.filter(d => d.event_id === id);
+  const docLinks = e => {
+    const links = docsOf(e.id).map(d => `<button class="row-btn doc-link" data-doc-open="${esc(d.id)}">📄 ${esc(d.title)}</button>`).join('');
+    const add = can('manage_documents') ? `<button class="row-btn" data-add-report="${esc(e.id)}">＋ Compte rendu</button>` : '';
+    return links || add ? `<div class="doc-links">${links}${add}</div>` : '';
+  };
+
+  // Bandeau « à confirmer » de la vue d'ensemble.
+  function myServicesCard() {
+    const mine = myServices().filter(s => s.status !== 'declined');
+    if (!mine.length) return '';
+    const pending = mine.filter(s => s.status === 'pending');
+    const rows = mine.slice(0, 4).map(s => {
+      const e = eventById(s.event_id);
+      return `<div class="my-svc"><div><b>${esc(serviceLabel(s))}</b><small>${esc(e.title)} · ${esc(whenLabel(e))}</small></div>`
+        + `<span class="svc-status ${s.status}">${esc(SERVICE_STATUS[s.status])}</span><span class="svc-actions">${serviceActions(s, e)}</span></div>`;
+    }).join('');
+    return `<div class="nextup-card services-card ${pending.length ? 'ask' : ''}"><div class="nextup-label">${pending.length ? `🔔 ${pending.length} service${pending.length > 1 ? 's' : ''} à confirmer` : 'Mes prochains services'}</div>`
+      + `${rows}<div class="nextup-actions"><button class="row-btn" data-go="services">Voir tout le programme →</button></div></div>`;
+  }
+
+  function renderServices() {
+    const f = ui.services;
+    const t0 = startOfToday();
+    const pendingMine = myServices().filter(s => s.status === 'pending').length;
+    $('#svcTag').textContent = pendingMine ? `${pendingMine} à confirmer` : `${myServices().length} à venir pour vous`;
+    $('#svcTag').className = `tag ${pendingMine ? 'orange' : 'green'}`;
+    const evs = state.events.filter(e => (f.period === 'all' || (f.period === 'past' ? eventDate(e) < t0 : eventDate(e) >= t0))
+      && (!f.kind || kindOf(e) === f.kind) && matches(f.q, e.title, ...servicesOf(e.id).map(s => serviceWho(s) || '')))
+      .sort((a, b) => (f.period === 'past' ? eventDate(b) - eventDate(a) : eventDate(a) - eventDate(b)));
+    const keep = s => (!f.service || s.service === f.service)
+      && (!f.state || (f.state === 'mine' ? s.assigned_to === state.userId : f.state === 'open' ? !serviceWho(s) : s.assigned_to && s.status === f.state));
+    const groups = evs.map(e => ({ e, list: servicesOf(e.id).filter(keep) }))
+      .filter(g => g.list.length || (!f.service && !f.state && can('manage_events') && eventDate(g.e) >= t0));
+    lastLists.services = groups.flatMap(g => g.list.map(s => ({ s, e: g.e })));
+    const total = state.services.length;
+    countLabel('#servicesCount', lastLists.services.length, total, 'service');
+    $('#serviceRows').innerHTML = groups.map(({ e, list }) => `<div class="svc-event">${datebox(e)}<div class="svc-event-body"><div class="svc-event-head"><b>${esc(e.title)}</b>${kindTag(e)}<small>${esc(whenLabel(e))}${e.location ? ` · ${esc(e.location)}` : ''}</small></div>`
+      + `<div class="svc-list">${list.map(s => serviceRow(s, e, { inline: true })).join('')}${can('manage_events') && eventDate(e) >= t0 ? `<button class="text-link" data-add-svc="${esc(e.id)}">＋ Ajouter un service</button>` : ''}</div>${docLinks(e)}</div></div>`).join('')
+      || `<div class="empty">${total ? 'Aucun service ne correspond aux filtres.' : can('manage_events') ? 'Aucun service programmé : utilisez « Créer les créneaux » pour préparer le mois.' : 'Aucun service programmé pour le moment.'}</div>`;
+  }
+
+  function serviceForm(s = {}, eventId = s.event_id) {
+    const e = eventById(eventId);
+    if (!e) return;
+    const people = state.people.filter(p => p.active);
+    openForm({
+      title: s.id ? 'Modifier le service' : 'Programmer un service',
+      fields: [
+        { type: 'html', name: 'ev', html: `<p class="sub" style="margin:0">${esc(e.title)} · ${esc(whenLabel(e))}</p>` },
+        { name: 'service', label: 'Service', type: 'select', value: s.service || DEFAULT_SERVICES[kindOf(e)]?.[0] || 'conduite_priere', options: Object.entries(SERVICES) },
+        { name: 'label', label: 'Intitulé précis (facultatif)', value: s.label, maxlength: 60, placeholder: 'Ex. Prière d’ouverture, Lecture biblique…' },
+        { name: 'assigned_to', label: 'Personne', type: 'select', value: s.assigned_to || '', options: [['', '— À pourvoir (chacun peut se proposer) —'], ...people.map(p => [p.user_id, p.display_name])],
+          hint: 'La personne reçoit une demande de confirmation (dans l’application, par e-mail et dans son agenda).' },
+        { name: 'assignee_name', label: 'Ou une personne sans compte', value: s.assigned_to ? '' : s.assignee_name, maxlength: 80, list: 'dlNames', hint: 'Seulement si la personne n’a pas encore de compte (pas de confirmation possible).' },
+        { name: 'status', label: 'État', type: 'select', value: s.status || 'pending', options: Object.entries(SERVICE_STATUS), hint: 'Un changement de personne remet la demande « À confirmer ».' },
+        { name: 'note', label: 'Consigne', value: s.note, maxlength: 200, placeholder: 'Ex. thème, verset, sujet de prière…' },
+      ],
+      onSubmit: async d => {
+        await api.saveService({ id: s.id, event_id: e.id, service: d.service, label: nn(d.label), assigned_to: nn(d.assigned_to),
+          assignee_name: d.assigned_to ? null : nn(d.assignee_name), status: d.status, note: nn(d.note) });
+        toast(d.assigned_to && d.assigned_to !== state.userId ? 'Service programmé : la personne doit maintenant confirmer.' : 'Service enregistré.');
+      },
+      onDelete: s.id ? () => api.remove('event_services', s.id) : null,
+    });
+  }
+
+  // Création des créneaux pour une période : ex. « Conduite de la prière » sur tous les temps de prière du mois.
+  function slotsForm() {
+    const from = isoDate(new Date());
+    const to = isoDate(new Date(Date.now() + 35 * 864e5));
+    openForm({
+      title: 'Créer les créneaux de service',
+      submitLabel: 'Créer les créneaux',
+      fields: [
+        { type: 'html', name: 'info', html: '<p class="sub" style="margin:0;line-height:1.6">Ajoute les services choisis à chaque date de la période (sans doublon). Ensuite, attribuez chaque créneau ou laissez les membres se proposer.</p>' },
+        { name: 'from', label: 'Du', type: 'date', value: from, required: true },
+        { name: 'to', label: 'Au', type: 'date', value: to, required: true },
+        { name: 'kinds', label: 'Pour les dates de type', type: 'checklist', compact: true, value: ['rencontre', 'priere'], options: Object.entries(EVENT_KINDS).map(([v, [l, i]]) => ({ value: v, label: `${i} ${l}` })) },
+        { name: 'services', label: 'Services à prévoir', type: 'checklist', compact: true, value: ['conduite_priere', 'conduite_fi'], options: Object.entries(SERVICES).map(([v, l]) => ({ value: v, label: l })) },
+      ],
+      onSubmit: async d => {
+        if (!d.kinds.length || !d.services.length) throw new Error('Choisissez au moins un type de date et un service.');
+        const start = new Date(`${d.from}T00:00`); const end = new Date(`${d.to}T23:59`);
+        let created = 0;
+        for (const e of state.events.filter(x => eventDate(x) >= start && eventDate(x) <= end && d.kinds.includes(kindOf(x)))) {
+          for (const svc of d.services) {
+            if (svc === 'conduite_fi' && kindOf(e) !== 'rencontre') continue; // pas de temps de FI hors rencontre
+            if (servicesOf(e.id).some(s => s.service === svc && !s.label)) continue;
+            await api.saveService({ event_id: e.id, service: svc, status: 'pending' });
+            created++;
+          }
+        }
+        toast(created ? `${created} créneau${created > 1 ? 'x' : ''} créé${created > 1 ? 's' : ''}.` : 'Rien à créer : ces créneaux existent déjà (ou aucune date sur la période).');
+      },
+    });
+  }
+
+  async function createDefaultServices(eventId, kind) {
+    for (const svc of DEFAULT_SERVICES[kind] || []) await api.saveService({ event_id: eventId, service: svc, status: 'pending' });
+  }
+
+  // ───────────────────────── Guide de la FI ─────────────────────────
+  const DEFAULT_GUIDE = [
+    { slug: 'but', title: 'À quoi sert FI space ?', body: 'FI space rassemble au même endroit tout ce qui fait vivre la FI :\n- **Le planning** : rencontres, temps de prière, jeûnes, sorties, bilans.\n- **Le programme des services** : qui conduit la prière, qui conduit le temps de FI, la louange, l’accueil…\n- **Les missions** confiées à chacun, avec leurs échéances.\n- **Les comptes rendus et documents**, rattachés aux dates du planning.\n- Pour les responsables : membres, présences, suivis et statistiques.\n\nLe but : que chacun sache où et quand, ce qu’on attend de lui, et que rien ne se perde d’une semaine à l’autre.' },
+    { slug: 'famille-impact', title: 'La famille d’impact (FI)', body: 'La FI est un petit groupe qui se retrouve chaque semaine pour prier, partager et prendre soin les uns des autres.\n\n**Le rythme du mois**\n- Une rencontre FI chaque semaine (le mardi).\n- Une **sortie fraternelle** le premier mardi du mois.\n- Des **temps de prière** et de **jeûne** selon le planning.\n- Une rencontre commune **FI + FIJ**.\n- Le **bilan des responsables** chaque dimanche, de 20 h à 20 h 30.\n\nChaque membre a un **tuteur** : un responsable qui prend de ses nouvelles et l’accompagne.' },
+    { slug: 'deroule', title: 'Déroulé d’une rencontre et temps de partage', body: '**Déroulé type**\n- Accueil.\n- Prière d’ouverture, menée par le conducteur de prière.\n- Temps de partage, mené par le conducteur du temps de FI.\n- Prière de clôture.\n\n**Conduire le temps de partage**\n- Partir d’une **notion**, puis voir comment elle se **manifeste** dans nos vies, et enfin **comment s’améliorer**.\n- Garder une **suite logique** d’une semaine à l’autre.\n- Faire parler **ceux qui parlent le moins**.\n- **Clôturer avec un verset**.' },
+    { slug: 'priere', title: 'Les temps de prière', body: '- Les temps de prière commencent à **5 h précises** (et non 4 h 45).\n- Le **conducteur de prière** ouvre le temps, guide les sujets et le clôt. Il prépare ses sujets à l’avance.\n- Les sujets du moment sont indiqués dans la note de la date, dans le planning.\n- Chaque nouveau conducteur fait d’abord un point avec les responsables : comment on prie à l’église, et ce qu’on attend d’un conducteur.' },
+    { slug: 'services', title: 'Être programmé pour un service', body: '1. Les responsables programment les services (conduite de la prière, du temps de FI…) dans **Programme**.\n2. Vous recevez une **demande de confirmation** : dans l’application (vue d’ensemble), par e-mail et dans votre agenda.\n3. Répondez au plus tôt : **✓ Je confirme** ou **Indisponible**.\n4. Un service est **à pourvoir** ? Cliquez sur **🙋 Je me propose**.\n5. Un **rappel** vous est envoyé la veille.\n\nEmpêché après avoir confirmé ? Cliquez sur **Me désister** et prévenez un responsable.' },
+    { slug: 'agenda', title: 'Avoir le planning dans son agenda', body: 'Dans **Mon compte**, touchez **🔄 Abonner mon agenda** (iPhone, Android, Google Agenda, Outlook).\n\nLes rencontres, temps de prière et **vos services** apparaissent alors dans votre agenda, avec un rappel. Les modifications faites dans FI space s’y reportent toutes seules : en quelques minutes sur iPhone ou Outlook, parfois quelques heures sur Google Agenda.\n\nDans l’application elle-même, tout se met à jour **en direct**.' },
+  ];
+
+  // Mise en forme simple : paragraphes, listes « - » ou « 1. », **gras**.
+  function richText(text) {
+    const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    const out = []; let list = null;
+    const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    String(text || '').split(/\r?\n/).forEach(line => {
+      const t = line.trim();
+      const ul = t.match(/^[-•]\s+(.*)$/); const ol = t.match(/^\d+[.)]\s+(.*)$/);
+      if (ul || ol) {
+        const tag = ul ? 'ul' : 'ol';
+        if (list !== tag) { close(); out.push(`<${tag}>`); list = tag; }
+        out.push(`<li>${inline((ul || ol)[1])}</li>`);
+      } else { close(); if (t) out.push(`<p>${inline(t)}</p>`); }
+    });
+    close();
+    return out.join('');
+  }
+
+  const guidePages = () => {
+    const bySlug = new Map(state.guide.map(g => [g.slug, g]));
+    const pages = DEFAULT_GUIDE.map((d, i) => ({ position: i, ...d, ...(bySlug.get(d.slug) || {}) }));
+    state.guide.filter(g => !DEFAULT_GUIDE.some(d => d.slug === g.slug)).forEach(g => pages.push(g));
+    return pages.sort((a, b) => a.position - b.position);
+  };
+
+  function renderGuide() {
+    const edit = can('manage_documents');
+    const q = norm(ui.guide.q);
+    const pages = guidePages().filter(p => !q || norm(`${p.title} ${p.body}`).includes(q));
+    $('#guideToc').innerHTML = guidePages().map(p => `<a href="#guide-${esc(p.slug)}" class="toc-link">${esc(p.title)}</a>`).join('');
+    $('#guideRows').innerHTML = pages.map(p => `<article class="panel guide-card" id="guide-${esc(p.slug)}"><div class="panel-head"><h2 class="panel-title">${esc(p.title)}</h2>`
+      + `${edit ? `<button class="row-btn" data-edit-guide="${esc(p.slug)}">Modifier</button>` : ''}</div><div class="rich">${richText(p.body)}</div></article>`).join('')
+      || '<div class="panel empty">Rien ne correspond à la recherche.</div>';
+  }
+
+  function guideForm(slug) {
+    const p = guidePages().find(x => x.slug === slug) || {};
+    const isDefault = DEFAULT_GUIDE.some(d => d.slug === slug);
+    openForm({
+      title: slug ? 'Modifier la section' : 'Nouvelle section du guide',
+      fields: [
+        { name: 'title', label: 'Titre', value: p.title, required: true, maxlength: 80 },
+        { name: 'body', label: 'Contenu', type: 'textarea', rows: 14, value: p.body, maxlength: 20000, hint: 'Listes : commencez la ligne par « - » ou « 1. ». Gras : **mot**.' },
+      ],
+      onSubmit: d => api.saveGuide({ slug: slug || `section-${Date.now().toString(36)}`, title: d.title, body: d.body || '', position: p.position ?? guidePages().length }),
+      onDelete: slug && !isDefault && state.guide.some(g => g.slug === slug) ? () => api.removeGuide(slug) : null,
+    });
+  }
+
+  // ───────────────────────── Comptes rendus : lecture et export ─────────────────────────
+  function openDocument(d) {
+    if (!d.body) { api.downloadDocument(d).catch(err => toast(friendlyError(err))); return; }
+    const ev = d.event_id && eventById(d.event_id);
+    openForm({
+      title: d.title,
+      submitLabel: 'Fermer',
+      fields: [{ type: 'html', name: 'doc', html: `<p class="sub" style="margin:0 0 10px">${esc(DOC_CATEGORIES[d.category] || '')}${d.doc_date ? ` · ${esc(fmtLongDay(parseDay(d.doc_date)))}` : ''}${ev ? ` · 📅 ${esc(ev.title)}` : ''}</p>`
+        + `<div class="rich doc-body">${richText(d.body)}</div><div class="sub-actions" style="margin-top:12px"><button type="button" class="row-btn" data-doc-word="${esc(d.id)}">⇩ Word</button><button type="button" class="row-btn" data-doc-txt="${esc(d.id)}">⇩ Texte</button>`
+        + `${d.file_name ? `<button type="button" class="row-btn" data-doc-download="${esc(d.id)}">⇩ ${esc(d.file_name)}</button>` : ''}${can('manage_documents') ? `<button type="button" class="row-btn" data-edit-doc="${esc(d.id)}">Modifier</button>` : ''}</div>` }],
+      onSubmit: async () => {},
+    });
+  }
+
+  function exportDocumentText(d, format) {
+    const name = safeFileName(`${d.title}.${format === 'word' ? 'doc' : 'txt'}`);
+    const blob = format === 'word'
+      ? new Blob([`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(d.title)}</title></head><body style="font-family:Calibri,Arial,sans-serif"><h1>${esc(d.title)}</h1>${d.doc_date ? `<p><i>${esc(fmtLongDay(parseDay(d.doc_date)))}</i></p>` : ''}${richText(d.body)}</body></html>`], { type: 'application/msword' })
+      : new Blob([`﻿${d.title}\r\n\r\n${d.body}`], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
   // ───────────────────────── Statistiques ─────────────────────────
@@ -1377,7 +1679,7 @@
 
   function renderAll() {
     renderFilterOptions();
-    renderDashboard(); renderMembers(); renderAttendance(); renderFollowups(); renderCalendar(); renderTasks(); renderDocuments(); renderAdmin();
+    renderDashboard(); renderMembers(); renderAttendance(); renderFollowups(); renderCalendar(); renderTasks(); renderServices(); renderDocuments(); renderGuide(); renderAdmin();
     renderStats(); renderAccount(); renderDatalists();
     applyRoleUI();
     decorate();
@@ -1436,7 +1738,7 @@
     if (f.type === 'select') {
       input = `<select ${common}>${f.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
     } else if (f.type === 'textarea') {
-      input = `<textarea ${common} rows="3" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea>`;
+      input = `<textarea ${common} rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea>`;
     } else {
       input = `<input type="${f.type || 'text'}" ${common} value="${esc(val)}" placeholder="${esc(f.placeholder || '')}" autocomplete="${f.autocomplete || 'off'}" ${f.list ? `list="${f.list}"` : ''}>`;
     }
@@ -1502,19 +1804,22 @@
       title: e.id ? 'Modifier la date' : 'Ajouter une date',
       fields: [
         { name: 'title', label: 'Intitulé', value: e.title || 'FI — rencontre hebdomadaire', required: true, maxlength: 120 },
+        { name: 'kind', label: 'Type', type: 'select', value: e.id ? kindOf(e) : 'rencontre', options: Object.entries(EVENT_KINDS).map(([v, [l, i]]) => [v, `${i} ${l}`]) },
         { name: 'date', label: 'Date', type: 'date', value: d ? isoDate(d) : '', required: true },
         { name: 'time', label: 'Heure', type: 'time', value: d ? fmtTime(d) : '19:00', required: true },
         { name: 'location', label: 'Lieu', value: e.location, maxlength: 120, placeholder: 'Salle habituelle' },
         { name: 'audience', label: 'Qui voit cet événement ?', type: 'select', value: e.audience || 'all', options: audiences, hint: 'Les membres ne voient que les événements ouverts à tous et ceux où ils sont invités.' },
         { name: 'participants', label: 'Membres invités', type: 'checklist', compact: true, hidden: (e.audience || 'all') !== 'selected', value: state.participants[e.id] || [],
           options: state.members.filter(m => m.status !== 'former').map(m => ({ value: m.id, label: m.display_name, desc: m.user_id ? 'a un compte membre' : '' })) },
-        { name: 'notes', label: 'Note pratique', type: 'textarea', value: e.notes, maxlength: 200, hint: 'Informations d’organisation uniquement.' },
+        { name: 'notes', label: 'Note pratique', type: 'textarea', value: e.notes, maxlength: 200, hint: 'Organisation, sujets de prière, thème… (pas de détails personnels).' },
+        ...(e.id ? [] : [{ name: 'with_services', label: 'Prévoir les services habituels (conduite de la prière, du temps de FI…)', type: 'checkbox', value: true }]),
       ],
       onSubmit: async f => {
         const participants = f.audience === 'selected' ? (f.participants || []) : [];
         if (f.audience === 'selected' && !participants.length) throw new Error('Choisissez au moins un membre invité.');
-        const id = await api.save('fi_events', { id: e.id, title: f.title, starts_at: new Date(`${f.date}T${f.time}`).toISOString(), location: nn(f.location), notes: nn(f.notes), audience: f.audience });
+        const id = await api.save('fi_events', { id: e.id, title: f.title, kind: f.kind, starts_at: new Date(`${f.date}T${f.time}`).toISOString(), location: nn(f.location), notes: nn(f.notes), audience: f.audience });
         if (canTarget) await api.setParticipants(id, participants);
+        if (!e.id && f.with_services) await createDefaultServices(id, f.kind);
       },
       onDelete: e.id ? () => api.remove('fi_events', e.id) : null,
     });
@@ -1562,7 +1867,9 @@
         { name: 'time', label: 'Heure', type: 'time', value: '19:00', required: true },
         { name: 'title', label: 'Intitulé', value: 'FI — rencontre hebdomadaire', required: true, maxlength: 120 },
         { name: 'location', label: 'Lieu', maxlength: 120, placeholder: 'Salle habituelle' },
+        { name: 'kind', label: 'Type', type: 'select', value: 'rencontre', options: Object.entries(EVENT_KINDS).map(([v, [l, i]]) => [v, `${i} ${l}`]) },
         { name: 'outing', label: 'La 1re date du mois est une sortie fraternelle', type: 'checkbox', value: true },
+        { name: 'with_services', label: 'Prévoir les services habituels à chaque date', type: 'checkbox', value: true },
       ],
       onSubmit: async d => {
         const [y, mo] = d.month.split('-').map(Number);
@@ -1578,13 +1885,16 @@
         for (const [i, dt] of dates.entries()) {
           if (dt < today || taken.has(isoDate(dt))) continue;
           const outing = d.outing && i === 0;
-          await api.save('fi_events', {
+          const kind = outing ? 'sortie' : d.kind;
+          const newId = await api.save('fi_events', {
             title: outing ? 'Sortie fraternelle FI' : d.title,
+            kind,
             starts_at: new Date(`${isoDate(dt)}T${d.time}`).toISOString(),
             location: nn(d.location),
             notes: outing ? 'Sortie du premier rendez-vous du mois.' : null,
             audience: 'all',
           });
+          if (d.with_services) await createDefaultServices(newId, kind);
           created++;
         }
         toast(created ? `${created} date${created > 1 ? 's' : ''} ajoutée${created > 1 ? 's' : ''} au planning.` : 'Aucune nouvelle date : le mois est déjà planifié.');
@@ -1686,7 +1996,19 @@
     else if (ds.editTask) taskForm(state.tasks.find(x => x.id === ds.editTask));
     else if (ds.editAccount) accountForm(state.people.find(x => x.user_id === ds.editAccount));
     else if (ds.editRole) roleForm(state.roles.find(x => x.id === ds.editRole));
-    else if (ds.editDoc) documentForm(state.documents.find(x => x.id === ds.editDoc));
+    else if (ds.editDoc) { if ($('#modal').open) $('#modal').close(); documentForm(state.documents.find(x => x.id === ds.editDoc)); }
+    else if (ds.docOpen) { const d = state.documents.find(x => x.id === ds.docOpen); if (d) openDocument(d); }
+    else if (ds.docWord || ds.docTxt) { const d = state.documents.find(x => x.id === (ds.docWord || ds.docTxt)); if (d) exportDocumentText(d, ds.docWord ? 'word' : 'txt'); }
+    else if (ds.addReport) {
+      const ev = eventById(ds.addReport);
+      if (ev) documentForm({ event_id: ev.id, category: 'compte_rendu', audience: 'all', doc_date: isoDate(eventDate(ev)), title: `Compte rendu — ${ev.title.replace(/\s—.*$/, '')} du ${fmtLongDay(eventDate(ev))}`.slice(0, 120) });
+    }
+    else if (ds.addSvc) serviceForm({}, ds.addSvc);
+    else if (ds.editSvc) serviceForm(state.services.find(x => x.id === ds.editSvc));
+    else if (ds.editGuide) guideForm(ds.editGuide);
+    else if (ds.svcConfirm) { celebrate(t); act(() => api.respondService(ds.svcConfirm, { status: 'confirmed' }), 'Merci ! Service confirmé 🙏'); }
+    else if (ds.svcDecline) { if (confirm('Indiquer que vous n’êtes pas disponible ? Les responsables seront prévenus dans l’application.')) act(() => api.respondService(ds.svcDecline, { status: 'declined' }), 'C’est noté : vous êtes indiqué indisponible.'); }
+    else if (ds.svcClaim) { celebrate(t); act(() => api.respondService(ds.svcClaim, { assigned_to: state.userId }), 'Merci de vous proposer ! Le service est à vous 🙏'); }
     else if (ds.docDownload) {
       const d = state.documents.find(x => x.id === ds.docDownload);
       if (d) api.downloadDocument(d).catch(err => toast(friendlyError(err)));
@@ -1734,6 +2056,11 @@
     if (ds.taskDone) { if (t.checked) celebrate(t); act(() => api.save('tasks', { id: ds.taskDone, status: t.checked ? 'done' : 'todo' })); }
     else if (ds.taskStatus) { if (t.value === 'done') celebrate(t); act(() => api.save('tasks', { id: ds.taskStatus, status: t.value })); }
     else if (t.classList.contains('presence-check')) updatePresentCount();
+    else if (ds.svcAssign !== undefined) {
+      const x = state.services.find(v => v.id === ds.svcAssign);
+      if (x) act(() => api.saveService({ id: x.id, event_id: x.event_id, assigned_to: nn(t.value), assignee_name: t.value ? null : x.assignee_name && !x.assigned_to ? x.assignee_name : null }),
+        t.value && t.value !== state.userId ? 'Service attribué : en attente de confirmation.' : 'Service mis à jour.');
+    }
     else if (t.name === 'photo' && t.files?.[0]) {
       const box = t.closest('.photo-field')?.querySelector('.mini-avatar');
       if (box) { const url = URL.createObjectURL(t.files[0]); box.classList.add('has-photo'); box.innerHTML = `<img src="${url}" alt="">`; }
@@ -1768,10 +2095,10 @@
     if (!isAdmin()) return;
     const strip = list => list.map(({ photo_path, ...rest }) => rest);
     const data = {
-      application: 'FI espace', version: 1, exportedAt: new Date().toISOString(), organisation: state.orgName,
+      application: 'FI space', version: 1, exportedAt: new Date().toISOString(), organisation: state.orgName,
       roles: state.roles, comptes: state.people, membres: strip(state.members), evenements: state.events,
       participants: state.participants, presences: state.attendance, suivis: state.followups, taches: state.tasks,
-      documents: state.documents.map(({ data_url, ...others }) => others),
+      documents: state.documents.map(({ data_url, ...others }) => others), services: state.services, guide: state.guide,
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -1804,7 +2131,7 @@
   $('#subscribeCal2').onclick = () => subscribeForm();
   $('#exportCsv').onclick = () => exportAttendanceCsv();
   // Tri et filtres : chaque contrôle porte data-ui="vue.clé".
-  const VIEW_RENDER = { members: renderMembers, attendance: renderAttendance, followups: renderFollowups, calendar: renderCalendar, tasks: renderTasks, documents: renderDocuments, admin: renderAdmin };
+  const VIEW_RENDER = { members: renderMembers, attendance: renderAttendance, followups: renderFollowups, calendar: renderCalendar, tasks: renderTasks, services: renderServices, documents: renderDocuments, guide: renderGuide, admin: renderAdmin };
   const onFilter = e => {
     const el = e.target.closest?.('[data-ui]');
     if (!el) return;
@@ -1823,6 +2150,8 @@
     VIEW_RENDER[v](); applyRoleUI();
   }; });
   $('#addDocument').onclick = () => documentForm();
+  $('#addSlots').onclick = () => slotsForm();
+  $('#addGuide').onclick = () => guideForm();
   $('#importMembers').onclick = () => $('#importMembersFile').click();
   $('#importMembersFile').onchange = async e => {
     const f = e.target.files?.[0];
@@ -1949,7 +2278,7 @@
     $('#logout').onclick = async () => { await sb.auth.signOut(); };
     $('#orgSelect').onchange = async e => {
       const m = state.memberships.find(x => x.organization_id === e.target.value);
-      if (m) { selectMembership(m); safeSet('fi.org', m.organization_id); await refresh(); }
+      if (m) { selectMembership(m); safeSet('fi.org', m.organization_id); await refresh(); subscribeLive(); }
     };
   }
 
@@ -1981,8 +2310,27 @@
     sel.innerHTML = data.map(m => `<option value="${esc(m.organization_id)}" ${m.organization_id === state.orgId ? 'selected' : ''}>${esc(m.organizations?.name || 'FI')}</option>`).join('');
     hideAuth();
     await refresh();
+    subscribeLive();
     document.body.classList.remove('booting');
   }
+
+  let liveChannel = null;
+  let liveTimer = null;
+  function subscribeLive() {
+    if (!sb || !state.orgId) return;
+    if (liveChannel) { sb.removeChannel(liveChannel); liveChannel = null; }
+    const later = () => {
+      clearTimeout(liveTimer);
+      liveTimer = setTimeout(() => { if ($('#modal').open) later(); else refresh(); }, 900);
+    };
+    liveChannel = sb.channel(`fi-${state.orgId}`);
+    ['fi_events', 'event_services', 'tasks', 'fi_documents'].forEach(table =>
+      liveChannel.on('postgres_changes', { event: '*', schema: 'public', table, filter: `organization_id=eq.${state.orgId}` }, later));
+    liveChannel.subscribe();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (LIVE && sb && state.orgId && document.visibilityState === 'visible' && !$('#modal').open) refresh();
+  });
 
   async function bootLive() {
     document.body.classList.add('live');

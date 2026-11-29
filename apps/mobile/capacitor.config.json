@@ -1,6 +1,6 @@
 {
   "appId": "fr.fiespace.app",
-  "appName": "FI espace",
+  "appName": "FI space",
   "webDir": "www",
   "backgroundColor": "#f4efe2",
   "android": { "allowMixedContent": false },

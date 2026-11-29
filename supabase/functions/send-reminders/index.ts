@@ -1,4 +1,4 @@
-// FI espace — Edge Function « send-reminders ».
+// FI space — Edge Function « send-reminders ».
 // Envoie les rappels par e-mail aux responsables et adjoints.
 //
 // Deux façons de l'appeler :
@@ -6,6 +6,7 @@
 //     - rencontre dans les prochaines 24 h  → rappel à tous les comptes actifs de la FI ;
 //     - tâche à échéance demain             → rappel à la personne à qui elle est attribuée ;
 //     - suivi à faire demain                → rappel au tuteur du suivi ;
+//     - service programmé (prière, temps de FI…) → demande de confirmation, relance à J-3, rappel la veille ;
 //     - dimanche à partir de 18 h           → récapitulatif avant le bilan de 20 h.
 //  2. Depuis l'application (jeton de session) :
 //     - { organization_id, kind: "test" }                → e-mail de test à soi-même ;
@@ -34,6 +35,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 type Prefs = { event_reminders: boolean; task_reminders: boolean; weekly_digest: boolean };
 type Person = { user_id: string; display_name: string | null; perms: Set<string> };
 type Ev = { id: string; title: string; starts_at: string; location: string | null; notes: string | null; audience: string };
+const SERVICE_LABELS: Record<string, string> = { conduite_priere: "Conduite de la prière", conduite_fi: "Conduite du temps de FI", louange: "Louange", partage: "Temps de partage", accueil: "Accueil", autre: "Service" };
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
@@ -65,14 +67,14 @@ async function emailOf(userId: string) {
 }
 
 function layout(title: string, bodyHtml: string, orgName: string) {
-  const link = SITE_URL ? `<p style="margin:26px 0 0"><a href="${esc(SITE_URL)}" style="background:#0f7a55;color:#fff;text-decoration:none;padding:11px 18px;border-radius:9px;font-weight:600;display:inline-block">Ouvrir FI espace</a></p>` : "";
+  const link = SITE_URL ? `<p style="margin:26px 0 0"><a href="${esc(SITE_URL)}" style="background:#0f7a55;color:#fff;text-decoration:none;padding:11px 18px;border-radius:9px;font-weight:600;display:inline-block">Ouvrir FI space</a></p>` : "";
   return `<!doctype html><html lang="fr"><body style="margin:0;background:#f4efe2;font-family:Arial,Helvetica,sans-serif;color:#22302a">
 <div style="max-width:560px;margin:0 auto;padding:24px 16px">
 <div style="background:linear-gradient(120deg,#0c4a37,#0f7a55 55%,#1798a8);border-radius:16px 16px 0 0;padding:22px 26px;color:#fffdf2">
 <div style="font-size:11px;letter-spacing:1px;color:#f7d98a;text-transform:uppercase">✝ ${esc(orgName)}</div>
 <div style="font-size:21px;font-weight:700;margin-top:6px">${esc(title)}</div></div>
 <div style="background:#fffdf8;border-radius:0 0 16px 16px;padding:22px 26px;font-size:14px;line-height:1.6">${bodyHtml}${link}
-<p style="margin:26px 0 0;padding-top:14px;border-top:1px solid #eee5d3;color:#8a918b;font-size:11px">« Que tout se fasse avec amour. » — 1 Co 16, 14<br>Vous recevez ce message car vous faites partie de cette FI. Réglez vos rappels dans FI espace → Mon compte.</p>
+<p style="margin:26px 0 0;padding-top:14px;border-top:1px solid #eee5d3;color:#8a918b;font-size:11px">« Que tout se fasse avec amour. » — 1 Co 16, 14<br>Vous recevez ce message car vous faites partie de cette FI. Réglez vos rappels dans FI space → Mon compte.</p>
 </div></div></body></html>`;
 }
 
@@ -142,7 +144,7 @@ ${ev.notes ? `<p style="margin:12px 0 0;color:#5d6862">${esc(ev.notes)}</p>` : "
 
 // ───────── Envois automatiques pour une organisation ─────────
 async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
-  const stats = { events: 0, tasks: 0, followups: 0, digests: 0 };
+  const stats = { events: 0, services: 0, tasks: 0, followups: 0, digests: 0 };
   const people = await loadPeople(org.id);
   if (!people.length) return stats;
   const prefs = await loadPrefs(org.id);
@@ -157,6 +159,31 @@ async function runOrg(org: { id: string; name: string }, sb: SupabaseClient) {
     for (const p of await eventRecipients(ev, people)) {
       if (!prefs(p.user_id).event_reminders) continue;
       if (await sendOnce(org.id, "event", ev.id, p.user_id, `Rappel : ${ev.title}`, layout("Rencontre à venir", eventHtml(ev), org.name))) stats.events++;
+    }
+  }
+
+  // Services programmés (conduite de prière, du temps de FI…) :
+  //  · demande de confirmation dès qu'une personne est programmée (dates des 21 prochains jours), relancée 3 jours avant ;
+  //  · rappel la veille pour les services confirmés ou encore en attente.
+  const { data: services } = await sb.from("event_services")
+    .select("id,service,label,assigned_to,status,note,fi_events!inner(id,title,starts_at,location,notes)")
+    .eq("organization_id", org.id).not("assigned_to", "is", null).neq("status", "declined")
+    .gte("fi_events.starts_at", now.toISOString()).lte("fi_events.starts_at", new Date(+now + 21 * 864e5).toISOString());
+  for (const s of services ?? []) {
+    // deno-lint-ignore no-explicit-any
+    const ev = (s as any).fi_events as Ev;
+    if (!ev || !people.some((p) => p.user_id === s.assigned_to) || !prefs(s.assigned_to).task_reminders) continue;
+    const label = s.label || SERVICE_LABELS[s.service] || "Service";
+    const hoursLeft = (+new Date(ev.starts_at) - +now) / 3600e3;
+    const details = `${eventHtml(ev)}${s.note ? `<p style="margin:12px 0 0"><b>Consigne :</b> ${esc(s.note)}</p>` : ""}`;
+    if (s.status === "pending") {
+      const round = hoursLeft <= 72 ? "relance" : "demande";
+      const body = `<p style="margin:0 0 14px">Vous êtes programmé pour <b>${esc(label)}</b>. Merci de confirmer votre disponibilité dans FI space (vue d'ensemble → « ✓ Je confirme » ou « Indisponible »).</p>${details}`;
+      if (await sendOnce(org.id, "service_ask", `${s.id}:${s.assigned_to}:${round}`, s.assigned_to, `À confirmer : ${label} — ${ev.title}`, layout("Pouvez-vous confirmer ?", body, org.name))) stats.services++;
+    }
+    if (hoursLeft <= 30) {
+      const body = `<p style="margin:0 0 14px">Rappel : demain, vous assurez <b>${esc(label)}</b>. Merci pour votre service 🙏</p>${details}`;
+      if (await sendOnce(org.id, "service_due", `${s.id}:${s.assigned_to}`, s.assigned_to, `Demain : ${label} — ${ev.title}`, layout("Votre service de demain", body, org.name))) stats.services++;
     }
   }
 
@@ -256,7 +283,7 @@ Deno.serve(async (req) => {
     if (body.kind === "test") {
       const to = who.user.email;
       if (!to) return reply(400, { error: "Aucune adresse e-mail sur ce compte" });
-      await sendMail(to, "Test des rappels FI espace", layout("Les rappels fonctionnent ✓",
+      await sendMail(to, "Test des rappels FI space", layout("Les rappels fonctionnent ✓",
         "<p style=\"margin:0\">Ce message confirme que vous recevrez les rappels de rencontres, de missions et le récapitulatif du dimanche.</p>", org.name));
       return reply(200, { ok: true, sent: 1 });
     }
